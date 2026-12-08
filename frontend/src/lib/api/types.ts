@@ -1,0 +1,298 @@
+export type InspectionStatus =
+  | "pending"
+  | "uploaded"
+  | "processing"
+  | "completed"
+  | "failed";
+
+export type CaptureSource = "dashcam" | "drone" | "mobile" | "manual_upload";
+
+export type DimensionUnit = "mm" | "cm" | "m" | "in" | "ft";
+export type DensityUnit = "kg/m3" | "g/cm3" | "t/m3" | "lb/ft3";
+export type PriceUnit = "per_kg" | "per_tonne" | "per_lb";
+export type ShapeMode = "rectangular" | "elliptical" | "pixel_depth_grid";
+export type VerificationStatus = "estimated" | "physically_verified";
+export type AgentRole =
+  | "auto"
+  | "road_inspection"
+  | "measurement_estimation"
+  | "report_knowledge";
+
+export interface ApiErrorDetail {
+  code: string;
+  message: string;
+  details: Record<string, unknown>;
+  request_id?: string;
+  timestamp?: string;
+}
+
+export interface ApiErrorEnvelope {
+  error: ApiErrorDetail;
+}
+
+export interface ApiError {
+  status: number;
+  code: string;
+  message: string;
+  details: Record<string, unknown>;
+  requestId?: string;
+  timestamp?: string;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  version: string;
+  environment: string;
+  timestamp: string;
+}
+
+export interface DatabaseHealthResponse {
+  status: "healthy" | "unconfigured" | "unreachable";
+  configured: boolean;
+  reachable: boolean;
+  dialect: "postgresql" | "sqlite" | "none" | string;
+  latency_ms: number | null;
+  extensions: {
+    postgis: boolean | null;
+    pgvector: boolean | null;
+  };
+  message: string;
+}
+
+export interface SystemInfoResponse {
+  app_name: string;
+  version: string;
+  environment: string;
+  python_version: string;
+  storage: {
+    backend: "local" | "s3" | string;
+    max_upload_mb: number;
+    allowed_image_types: string[];
+    allowed_video_types: string[];
+  };
+  database: {
+    configured: boolean;
+    dialect: string;
+  };
+  features: {
+    cv_detection: string;
+    cv_segmentation: string;
+    depth_estimation: string;
+    gemini_llm: "configured" | "unconfigured" | string;
+    rag_pipeline: string;
+    deterministic_estimator: string;
+  };
+}
+
+export interface InspectionSummary {
+  id: string;
+  title: string;
+  road_id: string | null;
+  project_id: string | null;
+  road_name_snapshot?: string | null;
+  inspector_name?: string | null;
+  status: InspectionStatus;
+  capture_source: CaptureSource;
+  captured_at: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  image_count: number;
+  pothole_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InspectionListResponse {
+  items: InspectionSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface InspectionListParams {
+  page?: number;
+  page_size?: number;
+  status?: InspectionStatus;
+  road_id?: string;
+  project_id?: string;
+  search?: string;
+}
+
+export interface InspectionImageRead {
+  id: string;
+  inspection_id: string;
+  media_type: "image" | "video";
+  original_filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256_checksum: string;
+  storage_backend: string;
+  storage_key: string;
+  download_url_hint?: string | null;
+  width_px: number | null;
+  height_px: number | null;
+  duration_seconds?: number | null;
+  calibration_status?: string;
+  created_at: string;
+}
+
+export interface InspectionDetailResponse extends InspectionSummary {
+  description: string | null;
+  weather_conditions: string | null;
+  metadata_json: Record<string, unknown>;
+  images: InspectionImageRead[];
+  estimate_count: number;
+}
+
+export interface InspectionCreateRequest {
+  title: string;
+  description?: string | null;
+  project_id?: string | null;
+  road_id?: string | null;
+  road_name_snapshot?: string | null;
+  inspector_name?: string | null;
+  capture_source?: CaptureSource;
+  latitude?: number | null;
+  longitude?: number | null;
+  captured_at?: string | null;
+  weather_conditions?: string | null;
+  metadata_json?: Record<string, unknown>;
+}
+
+export interface InspectionUploadMetadata {
+  inspection_id?: string;
+  title?: string;
+  road_name_snapshot?: string;
+  latitude?: number;
+  longitude?: number;
+  capture_source?: CaptureSource;
+}
+
+export interface InspectionUploadResponse {
+  inspection_id: string;
+  image_id: string;
+  media_type: "image" | "video";
+  original_filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256_checksum: string;
+  storage_backend: string;
+  storage_key: string;
+  status: string;
+  cv_pipeline_status: "queued_stub" | "not_integrated";
+}
+
+export interface CVServiceDescriptor {
+  name: string;
+  status: "not_integrated" | "operational";
+  ready: boolean;
+  target_stack: string;
+  message: string;
+}
+
+export interface AgentDescriptor {
+  name: string;
+  langgraph_ready: boolean;
+  status: string;
+}
+
+export interface AIStatusResponse {
+  gemini: {
+    configured: boolean;
+    model: string;
+    sdk: string;
+    status: "ready" | "unconfigured";
+    rate_limit_rpm: number;
+  };
+  cv_services: CVServiceDescriptor[];
+  agents: AgentDescriptor[];
+  rag: {
+    status: "architecture_ready" | "unconfigured";
+    vector_backend: string;
+    embeddings_configured: boolean;
+  };
+}
+
+export interface EstimateCalculateRequest {
+  length?: number | null;
+  width?: number | null;
+  depth?: number | null;
+  dimension_unit?: DimensionUnit;
+  length_unit?: DimensionUnit | null;
+  width_unit?: DimensionUnit | null;
+  depth_unit?: DimensionUnit | null;
+  shape_mode?: ShapeMode;
+  depth_grid_m?: number[][] | null;
+  mask_grid?: boolean[][] | null;
+  pixel_gsd_mm?: number | null;
+  material_code?: string;
+  compacted_density?: number | null;
+  density_unit?: DensityUnit;
+  material_price?: number | null;
+  price_unit?: PriceUnit;
+  currency?: string;
+  compaction_allowance_pct?: number;
+  wastage_allowance_pct?: number;
+  measurement_verification_status?: VerificationStatus;
+  calibration_reference?: string | null;
+  pothole_id?: string | null;
+  persist?: boolean;
+}
+
+export interface EstimateCalculateResponse {
+  material_code: string;
+  material_name: string;
+  normalized_dimensions_m: {
+    length_m: number;
+    width_m: number;
+    depth_m: number;
+  };
+  volume_m3: number;
+  compacted_density_kg_m3: number;
+  applicable_allowance_factor: number;
+  base_mass_kg: number;
+  mass_kg: number;
+  mass_tonnes: number;
+  price_per_kg: number;
+  estimated_cost: number;
+  currency: string;
+  measurement_verification_status: VerificationStatus;
+  breakdown: Record<string, unknown>;
+  assumptions: string[];
+  formula_summary: Record<string, string>;
+  estimate_id: string | null;
+}
+
+export interface ChatMessageTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatRequest {
+  message: string;
+  agent_role?: AgentRole;
+  inspection_id?: string | null;
+  use_rag?: boolean;
+  conversation_history?: ChatMessageTurn[];
+}
+
+export interface ChatCitation {
+  document_id?: string;
+  title?: string;
+  chunk_index?: number;
+  excerpt?: string;
+  score?: number;
+}
+
+export interface ChatResponse {
+  reply: string;
+  agent_used: string;
+  model: string;
+  rag_context_used: boolean;
+  rag_status: "disabled" | "unconfigured" | "ready";
+  citations: ChatCitation[];
+  warnings: string[];
+  timestamp: string;
+}

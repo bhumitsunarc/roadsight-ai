@@ -1,0 +1,51 @@
+"""Computer vision service interfaces and honest non-fabricating stubs."""
+
+from app.services.cv.interfaces import (
+    BoundingBox,
+    CVServiceDescriptor,
+    CVStatusLiteral,
+    DepthEstimationService,
+    DepthMapResult,
+    DetectionResult,
+    MaterialEstimateFromCVResult,
+    MaterialEstimationService,
+    MeasurementResult,
+    MeasurementService,
+    PotholeDetectionService,
+    PotholeSegmentationService,
+    SegmentationMask,
+    SegmentationResult,
+)
+from app.services.cv.stubs import (
+    CVModelNotIntegratedError,
+    DeterministicMaterialEstimationService,
+    StubDepthEstimationService,
+    StubMeasurementService,
+    StubPotholeDetectionService,
+    StubPotholeSegmentationService,
+    get_cv_service_statuses,
+)
+
+__all__ = [
+    "BoundingBox",
+    "CVModelNotIntegratedError",
+    "CVServiceDescriptor",
+    "CVStatusLiteral",
+    "DepthEstimationService",
+    "DepthMapResult",
+    "DetectionResult",
+    "DeterministicMaterialEstimationService",
+    "MaterialEstimateFromCVResult",
+    "MaterialEstimationService",
+    "MeasurementResult",
+    "MeasurementService",
+    "PotholeDetectionService",
+    "PotholeSegmentationService",
+    "SegmentationMask",
+    "SegmentationResult",
+    "StubDepthEstimationService",
+    "StubMeasurementService",
+    "StubPotholeDetectionService",
+    "StubPotholeSegmentationService",
+    "get_cv_service_statuses",
+]
