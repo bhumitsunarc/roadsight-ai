@@ -12,8 +12,10 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        sidebar: "var(--color-sidebar)",
         background: "var(--color-background)",
         foreground: "var(--color-foreground)",
+        raised: "var(--color-raised)",
         card: {
           DEFAULT: "var(--color-card)",
           foreground: "var(--color-card-foreground)",
@@ -52,8 +54,8 @@ const config: Config = {
       },
       fontFamily: {
         sans: ["var(--font-body)", "ui-sans-serif", "system-ui", "sans-serif"],
-        heading: ["var(--font-heading)", "ui-monospace", "SFMono-Regular", "monospace"],
-        mono: ["var(--font-heading)", "ui-monospace", "SFMono-Regular", "monospace"],
+        heading: ["var(--font-heading)", "var(--font-body)", "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: ["var(--font-mono)", "ui-monospace", "SFMono-Regular", "monospace"],
       },
       borderRadius: {
         xl: "0.75rem",

@@ -46,9 +46,9 @@ export function Breadcrumbs() {
         <li className="hidden sm:inline-flex items-center">
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Home className="size-3.5" aria-hidden="true" />
+            <Home className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span className="font-heading font-medium">RoadSight</span>
           </Link>
         </li>

@@ -142,7 +142,6 @@ export function InspectionsWorkspace() {
   const [selectedInspectionId, setSelectedInspectionId] = React.useState<string | null>(null);
   const [intakeTab, setIntakeTab] = React.useState<"upload" | "create">("upload");
 
-  // Upload state
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = React.useState(false);
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
@@ -282,7 +281,7 @@ export function InspectionsWorkspace() {
         cvStatus: res.cv_pipeline_status,
       });
       toast.success("Media uploaded successfully", {
-        description: `${res.original_filename} stored (${res.storage_backend}).`,
+        description: `${res.original_filename} stored (${res.storage_backend})`,
       });
       setSelectedFile(null);
       setUploadTitle("");
@@ -317,7 +316,7 @@ export function InspectionsWorkspace() {
         description: values.description || null,
       });
       toast.success("Inspection record created", {
-        description: `Created "${created.title}".`,
+        description: `Created "${created.title}"`,
       });
       createForm.reset();
       setSelectedInspectionId(created.id);
@@ -325,7 +324,7 @@ export function InspectionsWorkspace() {
     } catch (err) {
       const apiErr = err as ApiError;
       toast.error("Failed to create inspection", {
-        description: apiErr?.message || "Unexpected error.",
+        description: apiErr?.message || "Unexpected error",
       });
     }
   });
@@ -342,7 +341,7 @@ export function InspectionsWorkspace() {
     : {
         initial: { opacity: 0, y: 8 },
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.2, ease: "easeOut" as const },
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
   const items = inspectionsQuery.data?.items ?? [];
@@ -352,7 +351,7 @@ export function InspectionsWorkspace() {
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="Inspections & Media Intake"
-        description="Upload road surface imagery or video to local/S3-compatible storage, create inspection records, and inspect metadata."
+        description="Upload road surface imagery or video to local/S3-compatible storage and inspect field records"
         badge={<StatusBadge status="healthy" label="Live FastAPI v1" />}
         actions={
           <>
@@ -361,7 +360,7 @@ export function InspectionsWorkspace() {
               size="sm"
               onClick={() => void inspectionsQuery.refetch()}
             >
-              <RefreshCw className="size-3.5" aria-hidden="true" />
+              <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Refresh List</span>
             </Button>
             <Button
@@ -369,7 +368,7 @@ export function InspectionsWorkspace() {
               size="sm"
               onClick={() => setIntakeTab("create")}
             >
-              <Plus className="size-4" aria-hidden="true" />
+              <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
               <span>New Record</span>
             </Button>
           </>
@@ -382,7 +381,9 @@ export function InspectionsWorkspace() {
           <CardHeader>
             <CardTitle>Inspection Intake</CardTitle>
             <CardDescription>
-              Media uploads stream directly to <code className="font-mono text-[11px]">POST /api/v1/inspections/upload</code> with MIME, magic-byte, and 50 MB validation.
+              Media streams to{" "}
+              <code className="font-mono text-xs">POST /api/v1/inspections/upload</code>{" "}
+              with MIME, magic-byte, and 50 MB validation
             </CardDescription>
           </CardHeader>
 
@@ -397,8 +398,7 @@ export function InspectionsWorkspace() {
               </TabsList>
 
               <TabsContent value="upload">
-                <form onSubmit={handleUploadSubmit} className="space-y-3.5" noValidate>
-                  {/* Drag-and-drop dropzone */}
+                <form onSubmit={handleUploadSubmit} className="space-y-4" noValidate>
                   <div
                     onDragOver={(e) => {
                       e.preventDefault();
@@ -410,10 +410,10 @@ export function InspectionsWorkspace() {
                     }}
                     onDrop={handleDrop}
                     className={cn(
-                      "rounded-lg border-2 border-dashed p-5 text-center transition-colors duration-150",
+                      "rounded-lg border border-dashed p-5 text-center transition-colors duration-150",
                       isDragging
-                        ? "border-primary bg-primary/5"
-                        : "border-input bg-muted/30 hover:border-primary/60"
+                        ? "border-accent bg-raised"
+                        : "border-input bg-raised/40 hover:border-primary/60"
                     )}
                   >
                     <input
@@ -425,15 +425,15 @@ export function InspectionsWorkspace() {
                       onChange={(e) => handleFileSelection(e.target.files?.[0])}
                     />
 
-                    <div className="mx-auto mb-2.5 inline-flex size-10 items-center justify-center rounded-lg border border-border bg-card text-primary">
-                      <UploadCloud className="size-5" aria-hidden="true" />
+                    <div className="mx-auto mb-3 inline-flex size-10 items-center justify-center rounded-md border border-border bg-card text-foreground">
+                      <UploadCloud className="size-5" strokeWidth={1.75} aria-hidden="true" />
                     </div>
 
-                    <p className="text-xs font-medium text-foreground">
-                      Drag and drop road image or video here
+                    <p className="text-sm font-medium text-foreground">
+                      Drop road image or video here
                     </p>
-                    <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-                      .jpg, .jpeg, .png, .webp, .mp4, .mov, .webm · Max 50 MB
+                    <p className="mt-1 font-mono text-xs text-muted-foreground">
+                      .jpg .png .webp .mp4 .mov .webm · max 50 MB
                     </p>
 
                     <div className="mt-3">
@@ -450,7 +450,7 @@ export function InspectionsWorkspace() {
                   </div>
 
                   {selectedFile && (
-                    <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-raised/60 px-3 py-2 text-xs">
                       <div className="flex min-w-0 items-center gap-2">
                         {selectedFile.type.startsWith("video/") ? (
                           <FileVideo className="size-4 shrink-0 text-primary" aria-hidden="true" />
@@ -461,7 +461,7 @@ export function InspectionsWorkspace() {
                           <p className="truncate font-medium text-foreground">
                             {selectedFile.name}
                           </p>
-                          <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                          <p className="font-mono text-xs tabular-nums text-muted-foreground">
                             {formatBytes(selectedFile.size)} · {selectedFile.type || "unknown"}
                           </p>
                         </div>
@@ -506,7 +506,7 @@ export function InspectionsWorkspace() {
                     <Alert variant="info">
                       <AlertTitle>Media Stored (CV Pipeline Stub Mode)</AlertTitle>
                       <AlertDescription className="space-y-1">
-                        <p className="font-mono text-[11px] break-all">
+                        <p className="font-mono text-xs break-all">
                           Key: {lastUploadResult.storageKey}
                         </p>
                         <p>
@@ -514,7 +514,7 @@ export function InspectionsWorkspace() {
                           <span className="font-mono font-semibold">
                             {lastUploadResult.cvStatus}
                           </span>{" "}
-                          — YOLO detection is not yet integrated in Phase 1.
+                          — YOLO detection is not yet integrated.
                         </p>
                       </AlertDescription>
                     </Alert>
@@ -526,7 +526,7 @@ export function InspectionsWorkspace() {
                       id="upload-title"
                       value={uploadTitle}
                       onChange={(e) => setUploadTitle(e.target.value)}
-                      placeholder="Auto-derived from filename if left blank"
+                      placeholder="Auto-derived from filename if blank"
                     />
                   </div>
 
@@ -537,7 +537,7 @@ export function InspectionsWorkspace() {
                         id="upload-road"
                         value={uploadRoadName}
                         onChange={(e) => setUploadRoadName(e.target.value)}
-                        placeholder="e.g. I-90 WB Mile 14"
+                        placeholder="I-90 WB Mile 14"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -587,7 +587,7 @@ export function InspectionsWorkspace() {
                   </div>
 
                   {attachToInspectionId && (
-                    <div className="flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-2 rounded-md border border-border border-l-2 border-l-accent bg-raised/60 px-3 py-2 text-xs">
                       <span className="truncate font-mono">
                         Attaching to ID: {attachToInspectionId}
                       </span>
@@ -622,12 +622,12 @@ export function InspectionsWorkspace() {
                     <Label htmlFor="create-title">Inspection Title</Label>
                     <Input
                       id="create-title"
-                      placeholder="e.g. Ogden Logistics Corridor Morning Pass"
+                      placeholder="Ogden Logistics Corridor Morning Pass"
                       aria-invalid={Boolean(createForm.formState.errors.title)}
                       {...createForm.register("title")}
                     />
                     {createForm.formState.errors.title && (
-                      <p className="text-xs text-destructive">
+                      <p className="text-xs text-destructive" role="alert">
                         {createForm.formState.errors.title.message}
                       </p>
                     )}
@@ -638,7 +638,7 @@ export function InspectionsWorkspace() {
                       <Label htmlFor="create-road">Road Name</Label>
                       <Input
                         id="create-road"
-                        placeholder="e.g. Ogden Bypass"
+                        placeholder="Ogden Bypass"
                         {...createForm.register("road_name_snapshot")}
                       />
                     </div>
@@ -696,7 +696,7 @@ export function InspectionsWorkspace() {
                         {...createForm.register("latitude")}
                       />
                       {createForm.formState.errors.latitude && (
-                        <p className="text-xs text-destructive">
+                        <p className="text-xs text-destructive" role="alert">
                           {createForm.formState.errors.latitude.message}
                         </p>
                       )}
@@ -711,7 +711,7 @@ export function InspectionsWorkspace() {
                         {...createForm.register("longitude")}
                       />
                       {createForm.formState.errors.longitude && (
-                        <p className="text-xs text-destructive">
+                        <p className="text-xs text-destructive" role="alert">
                           {createForm.formState.errors.longitude.message}
                         </p>
                       )}
@@ -723,7 +723,7 @@ export function InspectionsWorkspace() {
                     <Textarea
                       id="create-desc"
                       rows={3}
-                      placeholder="Corridor conditions, lane closures, reference markers..."
+                      placeholder="Corridor conditions, lane closures, reference markers"
                       {...createForm.register("description")}
                     />
                   </div>
@@ -772,7 +772,7 @@ export function InspectionsWorkspace() {
                 />
                 <Input
                   aria-label="Search inspections by title or road"
-                  placeholder="Search title or road corridor..."
+                  placeholder="Search title or road corridor"
                   value={searchInput}
                   onChange={(e) => setSearchInput(e.target.value)}
                   className="pl-9"
@@ -850,12 +850,12 @@ export function InspectionsWorkspace() {
                     {items.map((item) => (
                       <TableRow key={item.id}>
                         <TableCell className="font-medium text-foreground">
-                          <div className="max-w-[200px] truncate" title={item.title}>
+                          <div className="max-w-48 truncate" title={item.title}>
                             {item.title}
                           </div>
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          <div className="max-w-[150px] truncate">
+                          <div className="max-w-36 truncate">
                             {item.road_name_snapshot || "—"}
                           </div>
                         </TableCell>
@@ -886,7 +886,6 @@ export function InspectionsWorkspace() {
                   </TableBody>
                 </Table>
 
-                {/* Pagination */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span className="font-mono tabular-nums">
                     Page {page} of {Math.max(1, totalPages)}
@@ -929,7 +928,8 @@ export function InspectionsWorkspace() {
           <SheetHeader className="pr-8">
             <SheetTitle>Inspection Record Details</SheetTitle>
             <SheetDescription>
-              Live metadata and stored media references from <code className="font-mono text-[11px]">GET /api/v1/inspections/{"{id}"}</code>.
+              Live metadata and stored media references from{" "}
+              <code className="font-mono text-xs">GET /api/v1/inspections/{"{id}"}</code>
             </SheetDescription>
           </SheetHeader>
 
@@ -944,14 +944,14 @@ export function InspectionsWorkspace() {
               />
             ) : detailQuery.data ? (
               <>
-                <div className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-2">
+                <div className="rounded-lg border border-border bg-raised/50 p-4 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-heading text-sm font-semibold text-foreground">
                       {detailQuery.data.title}
                     </h3>
                     <StatusBadge status={detailQuery.data.status} />
                   </div>
-                  <p className="font-mono text-[11px] text-muted-foreground break-all">
+                  <p className="font-mono text-xs text-muted-foreground break-all">
                     ID: {detailQuery.data.id}
                   </p>
                   {detailQuery.data.description && (
@@ -961,37 +961,37 @@ export function InspectionsWorkspace() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 text-xs">
-                  <div className="rounded-md border border-border p-2.5">
-                    <span className="block text-[11px] text-muted-foreground">
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-md border border-border p-3">
+                    <span className="block text-xs text-muted-foreground">
                       Road Corridor
                     </span>
-                    <span className="font-medium text-foreground">
+                    <span className="mt-0.5 block font-medium text-foreground">
                       {detailQuery.data.road_name_snapshot || "Unspecified"}
                     </span>
                   </div>
-                  <div className="rounded-md border border-border p-2.5">
-                    <span className="block text-[11px] text-muted-foreground">
+                  <div className="rounded-md border border-border p-3">
+                    <span className="block text-xs text-muted-foreground">
                       Capture Source
                     </span>
-                    <span className="font-mono uppercase text-foreground">
-                      {detailQuery.data.capture_source}
+                    <span className="mt-0.5 block font-mono text-foreground">
+                      {detailQuery.data.capture_source.replace(/_/g, " ")}
                     </span>
                   </div>
-                  <div className="rounded-md border border-border p-2.5">
-                    <span className="block text-[11px] text-muted-foreground">
+                  <div className="rounded-md border border-border p-3">
+                    <span className="block text-xs text-muted-foreground">
                       Inspector
                     </span>
-                    <span className="font-medium text-foreground">
+                    <span className="mt-0.5 block font-medium text-foreground">
                       {detailQuery.data.inspector_name || "Unassigned"}
                     </span>
                   </div>
-                  <div className="rounded-md border border-border p-2.5">
-                    <span className="block text-[11px] text-muted-foreground">
+                  <div className="rounded-md border border-border p-3">
+                    <span className="block text-xs text-muted-foreground">
                       GPS Coordinates
                     </span>
-                    <span className="inline-flex items-center gap-1 font-mono tabular-nums text-foreground">
-                      <MapPin className="size-3 text-primary" aria-hidden="true" />
+                    <span className="mt-0.5 inline-flex items-center gap-1 font-mono tabular-nums text-foreground">
+                      <MapPin className="size-3.5 text-accent" aria-hidden="true" />
                       {detailQuery.data.latitude !== null &&
                       detailQuery.data.longitude !== null
                         ? `${detailQuery.data.latitude.toFixed(4)}, ${detailQuery.data.longitude.toFixed(4)}`
@@ -1035,15 +1035,15 @@ export function InspectionsWorkspace() {
                               status={img.calibration_status || "uncalibrated"}
                             />
                           </div>
-                          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+                          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums">
                             <span>{img.mime_type}</span>
                             <span>{formatBytes(img.file_size_bytes)}</span>
                             <span>backend: {img.storage_backend}</span>
                           </div>
-                          <p className="font-mono text-[11px] text-muted-foreground break-all">
+                          <p className="font-mono text-xs text-muted-foreground break-all">
                             key: {img.storage_key}
                           </p>
-                          <p className="font-mono text-[10px] text-muted-foreground break-all">
+                          <p className="font-mono text-xs text-muted-foreground break-all">
                             sha256: {img.sha256_checksum}
                           </p>
                         </div>
@@ -1052,7 +1052,7 @@ export function InspectionsWorkspace() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-2 pt-2 border-t border-border">
+                <div className="flex flex-wrap gap-2 pt-3 border-t border-border">
                   <Button
                     variant="secondary"
                     size="sm"

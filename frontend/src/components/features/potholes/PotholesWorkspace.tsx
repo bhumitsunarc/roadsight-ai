@@ -97,26 +97,26 @@ export function PotholesWorkspace() {
     : {
         initial: { opacity: 0, y: 8 },
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.2, ease: "easeOut" as const },
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
   const overlayStroke =
     selectedPothole?.severity === "critical"
-      ? "#DC2626"
+      ? "#B91C1C"
       : selectedPothole?.severity === "high"
-      ? "#EA580C"
-      : selectedPothole?.severity === "medium"
-      ? "#D97706"
-      : "#16A34A";
+        ? "#C2410C"
+        : selectedPothole?.severity === "medium"
+          ? "#B45309"
+          : "#15803D";
 
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="Pothole Defect Catalog"
-        description="Sample pavement distress records paired with an interactive SVG segmentation overlay preview."
+        description="Sample pavement distress records paired with an interactive SVG segmentation overlay stage"
         badge={<StatusBadge status="not_integrated" label="CV Detection: Stub" />}
         actions={
-          <div className="flex items-center gap-1.5 rounded-md border border-border bg-card p-1">
+          <div className="flex items-center gap-1 rounded-md border border-border bg-card p-1">
             <Button
               type="button"
               variant={viewMode === "table" ? "primary" : "ghost"}
@@ -148,399 +148,201 @@ export function PotholesWorkspace() {
         actionLabel="View CV Service Status"
       />
 
-      {/* Filter Bar */}
-      <Card className="p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-5">
-            <Search
-              className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              aria-label="Search pothole ID, road, or notes"
-              placeholder="Search PH-ID, corridor, road code..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
-            />
+      {/* CV Segmentation Stage (Top Moment) */}
+      <Card>
+        <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle>
+                {selectedPothole
+                  ? `Segmentation Stage — ${selectedPothole.id}`
+                  : "Segmentation Stage"}
+              </CardTitle>
+              <StatusBadge status="demo" label="Placeholder Frame" showIcon={false} />
+            </div>
+            <CardDescription>
+              Toggle segmentation mask and bounding-box overlays on the illustrative asphalt surface frame
+            </CardDescription>
           </div>
 
-          <div className="md:col-span-3">
-            <Select value={severityFilter} onValueChange={setSeverityFilter}>
-              <SelectTrigger aria-label="Filter by severity">
-                <SelectValue placeholder="All Severities" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Severities</SelectItem>
-                <SelectItem value="critical">Critical</SelectItem>
-                <SelectItem value="high">High</SelectItem>
-                <SelectItem value="medium">Medium</SelectItem>
-                <SelectItem value="low">Low</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="md:col-span-3">
-            <Select value={repairFilter} onValueChange={setRepairFilter}>
-              <SelectTrigger aria-label="Filter by repair status">
-                <SelectValue placeholder="All Repair Statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Repair Statuses</SelectItem>
-                <SelectItem value="open">Open</SelectItem>
-                <SelectItem value="scheduled">Scheduled</SelectItem>
-                <SelectItem value="in_progress">In Progress</SelectItem>
-                <SelectItem value="repaired">Repaired</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex items-center md:col-span-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={resetFilters}
-            >
-              Reset
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      {/* 7/5 Split: Records + Visual Overlay Preview */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-7">
-          {filteredPotholes.length === 0 ? (
-            <EmptyState
-              icon={AlertTriangle}
-              title="No sample potholes match filters"
-              description="Adjust your severity, repair status, or search filter to inspect the sample records."
-              actionLabel="Reset Filters"
-              onAction={resetFilters}
-            />
-          ) : viewMode === "table" ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  Sample Pothole Records ({filteredPotholes.length})
-                </CardTitle>
-                <CardDescription>
-                  Select any row to inspect its illustrative pavement overlay and notes.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>ID</TableHead>
-                      <TableHead>Road Corridor</TableHead>
-                      <TableHead>Severity</TableHead>
-                      <TableHead>Repair</TableHead>
-                      <TableHead>Confidence</TableHead>
-                      <TableHead className="text-right">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredPotholes.map((item) => {
-                      const active = selectedPothole?.id === item.id;
-                      return (
-                        <TableRow
-                          key={item.id}
-                          data-state={active ? "selected" : undefined}
-                        >
-                          <TableCell className="font-mono text-xs font-semibold whitespace-nowrap">
-                            {item.id}
-                          </TableCell>
-                          <TableCell>
-                            <div className="max-w-[200px]">
-                              <p className="truncate font-medium text-foreground">
-                                {item.roadName}
-                              </p>
-                              <p className="font-mono text-[11px] text-muted-foreground">
-                                {item.roadCode}
-                              </p>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge status={item.severity} />
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge status={item.repairStatus} />
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge
-                              status="not_integrated"
-                              label={
-                                item.confidenceScore !== null
-                                  ? `${Math.round(item.confidenceScore * 100)}%`
-                                  : "CV Off"
-                              }
-                              showIcon={false}
-                            />
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              type="button"
-                              variant={active ? "primary" : "outline"}
-                              size="sm"
-                              onClick={() => setSelectedId(item.id)}
-                            >
-                              Preview
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {filteredPotholes.map((item) => {
-                const active = selectedPothole?.id === item.id;
-                return (
-                  <Card
-                    key={item.id}
-                    className={cn(
-                      "p-4 transition-colors duration-150",
-                      active ? "border-primary ring-1 ring-primary/40" : "hover:border-primary/40"
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="font-mono text-xs font-semibold text-foreground">
-                          {item.id}
-                        </span>
-                        <h3 className="mt-0.5 text-sm font-semibold text-foreground">
-                          {item.roadName}
-                        </h3>
-                      </div>
-                      <StatusBadge status={item.severity} />
-                    </div>
-
-                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                      {item.notes}
-                    </p>
-
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-                      <StatusBadge status={item.repairStatus} />
-                      <Button
-                        type="button"
-                        variant={active ? "primary" : "outline"}
-                        size="sm"
-                        onClick={() => setSelectedId(item.id)}
-                      >
-                        Inspect Overlay
-                      </Button>
-                    </div>
-                  </Card>
-                );
-              })}
+          {selectedPothole && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant={showOverlay ? "primary" : "outline"}
+                size="sm"
+                onClick={() => setShowOverlay((v) => !v)}
+                aria-pressed={showOverlay}
+              >
+                {showOverlay ? (
+                  <Eye className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <EyeOff className="size-3.5" aria-hidden="true" />
+                )}
+                <span>{showOverlay ? "Hide Mask Overlay" : "Show Mask Overlay"}</span>
+              </Button>
+              <Button
+                type="button"
+                variant={showBbox ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => setShowBbox((v) => !v)}
+                aria-pressed={showBbox}
+              >
+                <span>{showBbox ? "Hide BBox" : "Show BBox"}</span>
+              </Button>
             </div>
           )}
-        </div>
+        </CardHeader>
 
-        {/* Right 5-col: Visual Overlay Preview */}
-        <Card className="lg:col-span-5">
-          <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle>
-                  {selectedPothole ? selectedPothole.id : "Overlay Preview"}
-                </CardTitle>
-                <CardDescription>
-                  Illustrative road surface frame &amp; segmentation polygon placeholder.
-                </CardDescription>
-              </div>
-              <StatusBadge status="demo" label="Placeholder" showIcon={false} />
-            </div>
-          </CardHeader>
+        <CardContent className="pt-5">
+          {selectedPothole ? (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              <div className="lg:col-span-7 overflow-hidden rounded-lg border border-border bg-[#14171C]">
+                <svg
+                  viewBox="0 0 100 68"
+                  className="block h-64 w-full sm:h-72"
+                  role="img"
+                  aria-label={`Illustrative pavement surface preview for ${selectedPothole.id}`}
+                >
+                  <defs>
+                    <pattern
+                      id="asphalt-grain"
+                      width="4"
+                      height="4"
+                      patternUnits="userSpaceOnUse"
+                    >
+                      <rect width="4" height="4" fill="#1C2026" />
+                      <circle cx="1" cy="1" r="0.45" fill="#2D333D" />
+                      <circle cx="3" cy="2.5" r="0.4" fill="#121519" />
+                    </pattern>
+                  </defs>
 
-          <CardContent className="space-y-4">
-            {selectedPothole ? (
-              <>
-                {/* Overlay Toggle Controls */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant={showOverlay ? "primary" : "outline"}
-                    size="sm"
-                    onClick={() => setShowOverlay((v) => !v)}
-                    aria-pressed={showOverlay}
-                  >
-                    {showOverlay ? (
-                      <Eye className="size-3.5" aria-hidden="true" />
-                    ) : (
-                      <EyeOff className="size-3.5" aria-hidden="true" />
-                    )}
-                    <span>{showOverlay ? "Hide Mask Overlay" : "Show Mask Overlay"}</span>
-                  </Button>
+                  <rect width="100" height="68" fill="url(#asphalt-grain)" />
+                  <line
+                    x1="6"
+                    y1="0"
+                    x2="6"
+                    y2="68"
+                    stroke="#EDF0F5"
+                    strokeWidth="0.9"
+                    strokeOpacity="0.45"
+                  />
+                  <line
+                    x1="92"
+                    y1="0"
+                    x2="92"
+                    y2="68"
+                    stroke="#F59E0B"
+                    strokeWidth="1"
+                    strokeDasharray="6 4"
+                    strokeOpacity="0.7"
+                  />
 
-                  <Button
-                    type="button"
-                    variant={showBbox ? "secondary" : "outline"}
-                    size="sm"
-                    onClick={() => setShowBbox((v) => !v)}
-                    aria-pressed={showBbox}
-                  >
-                    <span>{showBbox ? "Hide BBox" : "Show BBox"}</span>
-                  </Button>
-                </div>
+                  <polygon
+                    points={selectedPothole.segmentationPolygon}
+                    fill="#090B0E"
+                    stroke="#525B68"
+                    strokeWidth="0.6"
+                  />
 
-                {/* Procedural Asphalt Road Surface SVG with Polygon Overlay */}
-                <div className="overflow-hidden rounded-lg border border-border bg-slate-900">
-                  <svg
-                    viewBox="0 0 100 75"
-                    className="block h-56 w-full"
-                    role="img"
-                    aria-label={`Illustrative pavement surface preview for ${selectedPothole.id}`}
-                  >
-                    <defs>
-                      <pattern
-                        id="asphalt-grain"
-                        width="4"
-                        height="4"
-                        patternUnits="userSpaceOnUse"
-                      >
-                        <rect width="4" height="4" fill="#1E293B" />
-                        <circle cx="1" cy="1" r="0.45" fill="#334155" />
-                        <circle cx="3" cy="2.5" r="0.4" fill="#0F172A" />
-                      </pattern>
-                    </defs>
-
-                    {/* Pavement background */}
-                    <rect width="100" height="75" fill="url(#asphalt-grain)" />
-                    {/* Subtle lane edge & dashed centerline */}
-                    <line
-                      x1="6"
-                      y1="0"
-                      x2="6"
-                      y2="75"
-                      stroke="#E2E8F0"
-                      strokeWidth="0.9"
-                      strokeOpacity="0.4"
-                    />
-                    <line
-                      x1="92"
-                      y1="0"
-                      x2="92"
-                      y2="75"
+                  {showBbox && (
+                    <rect
+                      x={selectedPothole.bbox.x}
+                      y={selectedPothole.bbox.y}
+                      width={selectedPothole.bbox.width}
+                      height={selectedPothole.bbox.height}
+                      fill="none"
                       stroke="#F59E0B"
-                      strokeWidth="1"
-                      strokeDasharray="6 4"
-                      strokeOpacity="0.6"
+                      strokeWidth="0.6"
+                      strokeDasharray="2 1.5"
                     />
+                  )}
 
-                    {/* Sample pavement crack & crater shadow */}
+                  {showOverlay && (
                     <polygon
                       points={selectedPothole.segmentationPolygon}
-                      fill="#090D16"
-                      stroke="#475569"
-                      strokeWidth="0.6"
+                      fill={overlayStroke}
+                      fillOpacity="0.34"
+                      stroke={overlayStroke}
+                      strokeWidth="0.9"
                     />
+                  )}
 
-                    {/* Optional Bounding Box */}
-                    {showBbox && (
-                      <rect
-                        x={selectedPothole.bbox.x}
-                        y={selectedPothole.bbox.y}
-                        width={selectedPothole.bbox.width}
-                        height={selectedPothole.bbox.height}
-                        fill="none"
-                        stroke="#F59E0B"
-                        strokeWidth="0.6"
-                        strokeDasharray="2 1.5"
-                      />
-                    )}
+                  <rect
+                    x="3"
+                    y="3"
+                    width="52"
+                    height="7"
+                    rx="1"
+                    fill="#0D0F12"
+                    fillOpacity="0.88"
+                  />
+                  <text
+                    x="5"
+                    y="7.8"
+                    fill="#EDF0F5"
+                    fontSize="3.1"
+                    fontFamily="monospace"
+                  >
+                    {selectedPothole.id} · CV STUB PREVIEW
+                  </text>
+                </svg>
+              </div>
 
-                    {/* Optional Segmentation Mask Overlay */}
-                    {showOverlay && (
-                      <polygon
-                        points={selectedPothole.segmentationPolygon}
-                        fill={overlayStroke}
-                        fillOpacity="0.32"
-                        stroke={overlayStroke}
-                        strokeWidth="0.9"
-                      />
-                    )}
-
-                    {/* HUD Label */}
-                    <rect
-                      x="3"
-                      y="3"
-                      width="50"
-                      height="7"
-                      rx="1"
-                      fill="#0B1120"
-                      fillOpacity="0.82"
-                    />
-                    <text
-                      x="5"
-                      y="7.8"
-                      fill="#F8FAFC"
-                      fontSize="3.1"
-                      fontFamily="monospace"
-                    >
-                      {selectedPothole.id} · CV STUB PREVIEW
-                    </text>
-                  </svg>
-                </div>
-
-                {/* Metadata & Notes */}
-                <div className="grid grid-cols-2 gap-2.5 text-xs">
-                  <div className="rounded-md border border-border p-2.5">
-                    <span className="block text-[11px] text-muted-foreground">
-                      Severity &amp; Status
-                    </span>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      <StatusBadge status={selectedPothole.severity} />
-                      <StatusBadge status={selectedPothole.repairStatus} />
+              <div className="lg:col-span-5 flex flex-col justify-between space-y-4">
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-md border border-border bg-raised/40 p-3">
+                      <span className="block text-xs text-muted-foreground">
+                        Severity &amp; Status
+                      </span>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        <StatusBadge status={selectedPothole.severity} />
+                        <StatusBadge status={selectedPothole.repairStatus} />
+                      </div>
+                    </div>
+                    <div className="rounded-md border border-border bg-raised/40 p-3">
+                      <span className="block text-xs text-muted-foreground">
+                        CV Confidence
+                      </span>
+                      <div className="mt-1.5">
+                        <StatusBadge
+                          status="not_integrated"
+                          label="YOLO Stub (No Score)"
+                        />
+                      </div>
+                    </div>
+                    <div className="rounded-md border border-border bg-raised/40 p-3">
+                      <span className="block text-xs text-muted-foreground">
+                        GPS Coordinates
+                      </span>
+                      <span className="mt-1 inline-flex items-center gap-1.5 font-mono tabular-nums text-foreground">
+                        <MapPin className="size-3.5 text-accent" aria-hidden="true" />
+                        {selectedPothole.latitude.toFixed(4)},{" "}
+                        {selectedPothole.longitude.toFixed(4)}
+                      </span>
+                    </div>
+                    <div className="rounded-md border border-border bg-raised/40 p-3">
+                      <span className="block text-xs text-muted-foreground">
+                        Captured At
+                      </span>
+                      <span className="mt-1 block font-mono text-xs tabular-nums text-foreground">
+                        {formatDateTime(selectedPothole.capturedAt)}
+                      </span>
                     </div>
                   </div>
-                  <div className="rounded-md border border-border p-2.5">
-                    <span className="block text-[11px] text-muted-foreground">
-                      CV Detection Status
+
+                  <div className="rounded-md border border-border p-3 text-xs">
+                    <span className="block font-heading text-xs font-semibold text-foreground">
+                      Engineering Notes
                     </span>
-                    <div className="mt-1">
-                      <StatusBadge
-                        status="not_integrated"
-                        label="YOLO Stub (No Score)"
-                      />
-                    </div>
-                  </div>
-                  <div className="rounded-md border border-border p-2.5">
-                    <span className="block text-[11px] text-muted-foreground">
-                      GPS Coordinates
-                    </span>
-                    <span className="mt-0.5 inline-flex items-center gap-1 font-mono tabular-nums text-foreground">
-                      <MapPin className="size-3 text-primary" aria-hidden="true" />
-                      {selectedPothole.latitude.toFixed(4)},{" "}
-                      {selectedPothole.longitude.toFixed(4)}
-                    </span>
-                  </div>
-                  <div className="rounded-md border border-border p-2.5">
-                    <span className="block text-[11px] text-muted-foreground">
-                      Captured At
-                    </span>
-                    <span className="mt-0.5 block font-mono text-[11px] tabular-nums text-foreground">
-                      {formatDateTime(selectedPothole.capturedAt)}
-                    </span>
+                    <p className="mt-1 leading-relaxed text-muted-foreground">
+                      {selectedPothole.notes}
+                    </p>
                   </div>
                 </div>
 
-                <div className="rounded-md border border-border bg-muted/40 p-3 text-xs">
-                  <span className="block font-heading text-[11px] font-semibold text-foreground">
-                    Engineering Notes
-                  </span>
-                  <p className="mt-1 leading-relaxed text-muted-foreground">
-                    {selectedPothole.notes}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 pt-1">
                   <Button variant="primary" size="sm" asChild>
                     <Link href="/measurements">
                       <span>View Measurements</span>
@@ -553,16 +355,204 @@ export function PotholesWorkspace() {
                     </Link>
                   </Button>
                 </div>
-              </>
-            ) : (
-              <EmptyState
-                title="No pothole selected"
-                description="Select a sample pothole record to inspect its segmentation overlay."
-              />
-            )}
+              </div>
+            </div>
+          ) : (
+            <EmptyState
+              title="No pothole selected"
+              description="Select a sample pothole record below to inspect its segmentation overlay."
+            />
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Filter Bar */}
+      <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-card p-3 md:grid-cols-12">
+        <div className="relative md:col-span-5">
+          <Search
+            className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            aria-label="Search pothole ID, road, or notes"
+            placeholder="Search PH-ID, corridor, or road code"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+
+        <div className="md:col-span-3">
+          <Select value={severityFilter} onValueChange={setSeverityFilter}>
+            <SelectTrigger aria-label="Filter by severity">
+              <SelectValue placeholder="All Severities" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Severities</SelectItem>
+              <SelectItem value="critical">Critical</SelectItem>
+              <SelectItem value="high">High</SelectItem>
+              <SelectItem value="medium">Medium</SelectItem>
+              <SelectItem value="low">Low</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="md:col-span-3">
+          <Select value={repairFilter} onValueChange={setRepairFilter}>
+            <SelectTrigger aria-label="Filter by repair status">
+              <SelectValue placeholder="All Repair Statuses" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Repair Statuses</SelectItem>
+              <SelectItem value="open">Open</SelectItem>
+              <SelectItem value="scheduled">Scheduled</SelectItem>
+              <SelectItem value="in_progress">In Progress</SelectItem>
+              <SelectItem value="repaired">Repaired</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex items-center md:col-span-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={resetFilters}
+          >
+            Reset
+          </Button>
+        </div>
+      </div>
+
+      {/* Defect Ledger */}
+      {filteredPotholes.length === 0 ? (
+        <EmptyState
+          icon={AlertTriangle}
+          title="No sample potholes match filters"
+          description="Adjust your severity, repair status, or search filter to inspect the sample records."
+          actionLabel="Reset Filters"
+          onAction={resetFilters}
+        />
+      ) : viewMode === "table" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Sample Pothole Records ({filteredPotholes.length})</CardTitle>
+            <CardDescription>
+              Select a row to load its pavement frame and polygon overlay above
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>ID</TableHead>
+                  <TableHead>Road Corridor</TableHead>
+                  <TableHead>Severity</TableHead>
+                  <TableHead>Repair</TableHead>
+                  <TableHead>Confidence</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredPotholes.map((item) => {
+                  const active = selectedPothole?.id === item.id;
+                  return (
+                    <TableRow
+                      key={item.id}
+                      data-state={active ? "selected" : undefined}
+                    >
+                      <TableCell className="font-mono text-xs font-semibold whitespace-nowrap">
+                        {item.id}
+                      </TableCell>
+                      <TableCell>
+                        <div className="max-w-52">
+                          <p className="truncate font-medium text-foreground">
+                            {item.roadName}
+                          </p>
+                          <p className="font-mono text-xs text-muted-foreground">
+                            {item.roadCode}
+                          </p>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={item.severity} />
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={item.repairStatus} />
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          status="not_integrated"
+                          label={
+                            item.confidenceScore !== null
+                              ? `${Math.round(item.confidenceScore * 100)}%`
+                              : "CV Off"
+                          }
+                          showIcon={false}
+                        />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          variant={active ? "primary" : "outline"}
+                          size="sm"
+                          onClick={() => setSelectedId(item.id)}
+                        >
+                          Preview
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
           </CardContent>
         </Card>
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredPotholes.map((item) => {
+            const active = selectedPothole?.id === item.id;
+            return (
+              <Card
+                key={item.id}
+                className={cn(
+                  "p-4 transition-colors duration-150",
+                  active && "border-l-2 border-l-accent bg-raised/30"
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-mono text-xs font-semibold text-foreground">
+                      {item.id}
+                    </span>
+                    <h3 className="mt-0.5 text-sm font-semibold text-foreground">
+                      {item.roadName}
+                    </h3>
+                  </div>
+                  <StatusBadge status={item.severity} />
+                </div>
+
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  {item.notes}
+                </p>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                  <StatusBadge status={item.repairStatus} />
+                  <Button
+                    type="button"
+                    variant={active ? "primary" : "outline"}
+                    size="sm"
+                    onClick={() => setSelectedId(item.id)}
+                  >
+                    Inspect Overlay
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </motion.div>
   );
 }

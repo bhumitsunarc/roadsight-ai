@@ -205,7 +205,6 @@ export function EstimatesWorkspace() {
   );
   const [customMaterialMode, setCustomMaterialMode] = React.useState(false);
 
-  // Pre-fill from /measurements link params if provided
   React.useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -386,7 +385,7 @@ export function EstimatesWorkspace() {
   const handleCopySummary = async () => {
     if (!result) return;
     const text = [
-      `RoadSight AI — Repair Material Quote`,
+      "RoadSight AI — Repair Material Quote",
       `Material: ${result.material_name} (${result.material_code})`,
       `Normalized Dimensions: ${result.normalized_dimensions_m.length_m.toFixed(3)}m x ${result.normalized_dimensions_m.width_m.toFixed(3)}m x ${result.normalized_dimensions_m.depth_m.toFixed(3)}m`,
       `Volume: ${result.volume_m3.toFixed(5)} m3`,
@@ -411,14 +410,14 @@ export function EstimatesWorkspace() {
     : {
         initial: { opacity: 0, y: 8 },
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.2, ease: "easeOut" as const },
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="Material Estimation Studio"
-        description="Deterministic volume, compacted tonnage, allowance factor, and cost calculator powered by Python physics & engineering presets."
+        description="Deterministic volume, compacted tonnage, allowance factor, and cost calculator powered by Python physics"
         badge={
           <StatusBadge
             status="operational"
@@ -458,12 +457,12 @@ export function EstimatesWorkspace() {
           <CardHeader>
             <CardTitle>Geometry &amp; Material Parameters</CardTitle>
             <CardDescription>
-              Submits directly to <code className="font-mono text-[11px]">POST /api/v1/estimates/calculate</code>.
+              Submits directly to{" "}
+              <code className="font-mono text-xs">POST /api/v1/estimates/calculate</code>
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-              {/* Shape Mode */}
               <div className="space-y-1.5">
                 <Label htmlFor="est-shape">Geometry Shape Mode</Label>
                 <Select
@@ -490,7 +489,7 @@ export function EstimatesWorkspace() {
               </div>
 
               {shapeMode === "pixel_depth_grid" ? (
-                <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
+                <div className="space-y-3 rounded-lg border border-border bg-raised/40 p-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="est-gsd">Pixel GSD (mm/px)</Label>
                     <Input
@@ -545,7 +544,6 @@ export function EstimatesWorkspace() {
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {/* Length */}
                   <div className="grid grid-cols-3 gap-2">
                     <div className="col-span-2 space-y-1">
                       <Label htmlFor="est-length">Length</Label>
@@ -594,7 +592,6 @@ export function EstimatesWorkspace() {
                     </div>
                   </div>
 
-                  {/* Width */}
                   <div className="grid grid-cols-3 gap-2">
                     <div className="col-span-2 space-y-1">
                       <Label htmlFor="est-width">Width</Label>
@@ -643,7 +640,6 @@ export function EstimatesWorkspace() {
                     </div>
                   </div>
 
-                  {/* Depth */}
                   <div className="grid grid-cols-3 gap-2">
                     <div className="col-span-2 space-y-1">
                       <Label htmlFor="est-depth">Depth</Label>
@@ -696,7 +692,6 @@ export function EstimatesWorkspace() {
 
               <Separator />
 
-              {/* Material Preset */}
               <div className="space-y-1.5">
                 <Label htmlFor="est-preset">Material Preset</Label>
                 <Select
@@ -749,7 +744,6 @@ export function EstimatesWorkspace() {
                 </div>
               )}
 
-              {/* Density & Price */}
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2 space-y-1">
                   <Label htmlFor="est-density">Compacted Density</Label>
@@ -867,7 +861,6 @@ export function EstimatesWorkspace() {
                 </div>
               </div>
 
-              {/* Allowances */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label htmlFor="est-compaction">Compaction Allowance (%)</Label>
@@ -925,7 +918,6 @@ export function EstimatesWorkspace() {
                 </div>
               </div>
 
-              {/* Verification Status & Persist */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="est-verification">Verification Status</Label>
@@ -976,7 +968,7 @@ export function EstimatesWorkspace() {
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground cursor-pointer">
+              <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-raised/50 px-3 py-2.5 text-xs text-foreground">
                 <input
                   type="checkbox"
                   className="size-4 rounded border-input accent-primary"
@@ -1002,7 +994,7 @@ export function EstimatesWorkspace() {
           </CardContent>
         </Card>
 
-        {/* Right 7-col: Deterministic Output & Breakdown */}
+        {/* Right 7-col: Deterministic Quote Sheet */}
         <div className="lg:col-span-7 space-y-4">
           {calculateMutation.isPending ? (
             <LoadingState cards={2} rows={5} />
@@ -1017,181 +1009,180 @@ export function EstimatesWorkspace() {
               <EmptyState
                 icon={Calculator}
                 title="Ready for Deterministic Calculation"
-                description="Enter dimensions or choose pixel depth grid parameters on the left, then submit to compute exact volume, compacted tonnage, allowance factors, and repair cost via Python."
+                description="Enter dimensions or pixel depth grid parameters on the left, then submit to compute exact volume, compacted tonnage, allowance factors, and repair cost."
                 actionLabel="Run Calculation Now"
                 onAction={() => void handleSubmit()}
               />
             </Card>
           ) : (
-            <>
-              {/* Hero Quote Card */}
-              <Card>
-                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle>{result.material_name}</CardTitle>
-                      <StatusBadge
-                        status={result.measurement_verification_status}
-                      />
+            <Card className="border-t-2 border-t-primary">
+              <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle>{result.material_name}</CardTitle>
+                    <StatusBadge
+                      status={result.measurement_verification_status}
+                    />
+                  </div>
+                  <CardDescription className="mt-1 font-mono text-xs">
+                    code: {result.material_code}
+                    {result.estimate_id
+                      ? ` · saved ID: ${result.estimate_id}`
+                      : " · transient calculation"}
+                  </CardDescription>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCopySummary}
+                  >
+                    <Copy className="size-3.5" aria-hidden="true" />
+                    <span>Copy</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportCsv}
+                  >
+                    <FileSpreadsheet className="size-3.5" aria-hidden="true" />
+                    <span>CSV</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={handleExportJson}
+                  >
+                    <Download className="size-3.5" aria-hidden="true" />
+                    <span>JSON Quote</span>
+                  </Button>
+                </div>
+              </CardHeader>
+
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg border border-border border-l-2 border-l-accent bg-raised/50 p-3.5">
+                    <span className="text-xs text-muted-foreground">
+                      Estimated Material Cost
+                    </span>
+                    <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
+                      {formatCurrency(result.estimated_cost, result.currency)}
                     </div>
-                    <CardDescription className="mt-1 font-mono text-[11px]">
-                      code: {result.material_code}
-                      {result.estimate_id
-                        ? ` · saved ID: ${result.estimate_id}`
-                        : " · transient calculation"}
-                    </CardDescription>
+                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                      @ {formatCurrency(result.price_per_kg, result.currency, 4)} / kg
+                    </span>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleCopySummary}
-                    >
-                      <Copy className="size-3.5" aria-hidden="true" />
-                      <span>Copy</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleExportCsv}
-                    >
-                      <FileSpreadsheet className="size-3.5" aria-hidden="true" />
-                      <span>CSV</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      onClick={handleExportJson}
-                    >
-                      <Download className="size-3.5" aria-hidden="true" />
-                      <span>JSON Quote</span>
-                    </Button>
+                  <div className="rounded-lg border border-border bg-raised/50 p-3.5">
+                    <span className="text-xs text-muted-foreground">
+                      Required Material Mass
+                    </span>
+                    <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
+                      {formatNumber(result.mass_kg, 2)} kg
+                    </div>
+                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                      {result.mass_tonnes.toFixed(4)} metric tonnes
+                    </span>
                   </div>
-                </CardHeader>
 
-                <CardContent className="space-y-4">
-                  {/* Top Metric Readouts */}
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <div className="rounded-lg border border-border bg-muted/40 p-3.5">
-                      <span className="text-xs text-muted-foreground">
-                        Estimated Material Cost
-                      </span>
-                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
-                        {formatCurrency(result.estimated_cost, result.currency)}
-                      </div>
-                      <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                        @ {formatCurrency(result.price_per_kg, result.currency, 4)} / kg
+                  <div className="rounded-lg border border-border bg-raised/50 p-3.5">
+                    <span className="text-xs text-muted-foreground">
+                      Excavation / Cavity Volume
+                    </span>
+                    <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
+                      {result.volume_m3.toFixed(5)} m³
+                    </div>
+                    <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                      Factor ×{result.applicable_allowance_factor.toFixed(4)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-border p-4 space-y-3">
+                  <h3 className="font-heading text-xs font-semibold text-foreground">
+                    Deterministic Calculation Trace
+                  </h3>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
+                    <div className="flex items-center justify-between rounded bg-raised/60 px-3 py-2">
+                      <span className="text-muted-foreground">Normalized L × W × D</span>
+                      <span className="font-mono tabular-nums font-medium">
+                        {result.normalized_dimensions_m.length_m.toFixed(3)}m ×{" "}
+                        {result.normalized_dimensions_m.width_m.toFixed(3)}m ×{" "}
+                        {result.normalized_dimensions_m.depth_m.toFixed(3)}m
                       </span>
                     </div>
-
-                    <div className="rounded-lg border border-border bg-muted/40 p-3.5">
-                      <span className="text-xs text-muted-foreground">
-                        Required Material Mass
-                      </span>
-                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
-                        {formatNumber(result.mass_kg, 2)} kg
-                      </div>
-                      <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                        {result.mass_tonnes.toFixed(4)} metric tonnes
+                    <div className="flex items-center justify-between rounded bg-raised/60 px-3 py-2">
+                      <span className="text-muted-foreground">Compacted Density</span>
+                      <span className="font-mono tabular-nums font-medium">
+                        {formatNumber(result.compacted_density_kg_m3, 1)} kg/m³
                       </span>
                     </div>
-
-                    <div className="rounded-lg border border-border bg-muted/40 p-3.5">
-                      <span className="text-xs text-muted-foreground">
-                        Excavation / Cavity Volume
+                    <div className="flex items-center justify-between rounded bg-raised/60 px-3 py-2">
+                      <span className="text-muted-foreground">Base Mass (pre-allowance)</span>
+                      <span className="font-mono tabular-nums font-medium">
+                        {result.base_mass_kg.toFixed(2)} kg
                       </span>
-                      <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
-                        {result.volume_m3.toFixed(5)} m³
-                      </div>
-                      <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                        Factor ×{result.applicable_allowance_factor.toFixed(4)}
+                    </div>
+                    <div className="flex items-center justify-between rounded bg-raised/60 px-3 py-2">
+                      <span className="text-muted-foreground">Allowance Multiplier</span>
+                      <span className="font-mono tabular-nums font-medium">
+                        {result.applicable_allowance_factor.toFixed(4)}
                       </span>
                     </div>
                   </div>
+                </div>
 
-                  {/* Step-by-Step Intermediate Breakdown */}
-                  <div className="rounded-lg border border-border p-4 space-y-2.5">
+                <div className="rounded-lg border border-border p-4 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
                     <h3 className="font-heading text-xs font-semibold text-foreground">
-                      Deterministic Calculation Trace
+                      Formula Summary
                     </h3>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
-                      <div className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5">
-                        <span className="text-muted-foreground">Normalized L × W × D</span>
-                        <span className="font-mono tabular-nums font-medium">
-                          {result.normalized_dimensions_m.length_m.toFixed(3)}m ×{" "}
-                          {result.normalized_dimensions_m.width_m.toFixed(3)}m ×{" "}
-                          {result.normalized_dimensions_m.depth_m.toFixed(3)}m
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5">
-                        <span className="text-muted-foreground">Compacted Density</span>
-                        <span className="font-mono tabular-nums font-medium">
-                          {formatNumber(result.compacted_density_kg_m3, 1)} kg/m³
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5">
-                        <span className="text-muted-foreground">Base Mass (pre-allowance)</span>
-                        <span className="font-mono tabular-nums font-medium">
-                          {result.base_mass_kg.toFixed(2)} kg
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5">
-                        <span className="text-muted-foreground">Allowance Multiplier</span>
-                        <span className="font-mono tabular-nums font-medium">
-                          {result.applicable_allowance_factor.toFixed(4)}
-                        </span>
-                      </div>
-                    </div>
                   </div>
+                  <div className="space-y-1.5 font-mono text-xs">
+                    {Object.entries(result.formula_summary).map(([key, expr]) => (
+                      <div
+                        key={key}
+                        className="flex flex-col gap-0.5 rounded border border-border bg-raised/40 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <span className="font-semibold capitalize text-foreground">
+                          {key.replace(/_/g, " ")}
+                        </span>
+                        <span className="text-muted-foreground break-all">
+                          {expr}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
 
-                  {/* Formula Summary */}
-                  <div className="rounded-lg border border-border p-4 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
-                      <h3 className="font-heading text-xs font-semibold text-foreground">
-                        Formula Summary
-                      </h3>
-                    </div>
-                    <div className="space-y-1.5 font-mono text-xs">
-                      {Object.entries(result.formula_summary).map(([key, expr]) => (
-                        <div
-                          key={key}
-                          className="flex flex-col gap-0.5 rounded border border-border/60 bg-muted/30 px-2.5 py-1.5 sm:flex-row sm:items-center sm:justify-between"
-                        >
-                          <span className="font-semibold capitalize text-foreground">
-                            {key.replace(/_/g, " ")}
-                          </span>
-                          <span className="text-muted-foreground break-all">
-                            {expr}
-                          </span>
-                        </div>
+                <Alert
+                  variant={
+                    result.measurement_verification_status === "physically_verified"
+                      ? "success"
+                      : "info"
+                  }
+                >
+                  {result.measurement_verification_status === "physically_verified" ? (
+                    <CheckCircle2 className="size-4" aria-hidden="true" />
+                  ) : (
+                    <Info className="size-4" aria-hidden="true" />
+                  )}
+                  <AlertTitle>Stored Engineering Assumptions</AlertTitle>
+                  <AlertDescription>
+                    <ul className="mt-1 list-disc space-y-1 pl-4">
+                      {result.assumptions.map((item, idx) => (
+                        <li key={idx}>{item}</li>
                       ))}
-                    </div>
-                  </div>
-
-                  {/* Stored Assumptions */}
-                  <Alert variant={result.measurement_verification_status === "physically_verified" ? "success" : "info"}>
-                    {result.measurement_verification_status === "physically_verified" ? (
-                      <CheckCircle2 className="size-4" aria-hidden="true" />
-                    ) : (
-                      <Info className="size-4" aria-hidden="true" />
-                    )}
-                    <AlertTitle>Stored Engineering Assumptions</AlertTitle>
-                    <AlertDescription>
-                      <ul className="mt-1 list-disc space-y-1 pl-4">
-                        {result.assumptions.map((item, idx) => (
-                          <li key={idx}>{item}</li>
-                        ))}
-                      </ul>
-                    </AlertDescription>
-                  </Alert>
-                </CardContent>
-              </Card>
-            </>
+                    </ul>
+                  </AlertDescription>
+                </Alert>
+              </CardContent>
+            </Card>
           )}
         </div>
       </div>

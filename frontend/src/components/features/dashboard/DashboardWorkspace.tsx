@@ -139,7 +139,7 @@ export function DashboardWorkspace() {
         description: values.description || null,
       });
       toast.success("Inspection created", {
-        description: `Record "${created.title}" saved to database.`,
+        description: `Record "${created.title}" saved to database`,
       });
       form.reset();
       setQuickDialogOpen(false);
@@ -174,7 +174,7 @@ export function DashboardWorkspace() {
     : {
         initial: { opacity: 0, y: 8 },
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.2, ease: "easeOut" as const },
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
   const refreshAll = () => {
@@ -182,59 +182,65 @@ export function DashboardWorkspace() {
     void dbHealthQuery.refetch();
     void aiStatusQuery.refetch();
     void inspectionsQuery.refetch();
-    toast.info("Refreshing live telemetry...");
+    toast.info("Refreshing live telemetry");
   };
 
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="Operations Dashboard"
-        description="Live backend telemetry, recent road inspection intake, and labeled sample pavement analytics."
+        description="Live FastAPI telemetry, road inspection intake, and labeled sample corridor analytics"
         badge={
           <StatusBadge
-            status={healthQuery.isSuccess ? "healthy" : healthQuery.isError ? "unreachable" : "pending"}
+            status={
+              healthQuery.isSuccess
+                ? "healthy"
+                : healthQuery.isError
+                  ? "unreachable"
+                  : "pending"
+            }
             label={
               healthQuery.isSuccess
                 ? "FastAPI Connected"
                 : healthQuery.isError
-                ? "Backend Offline"
-                : "Checking API"
+                  ? "Backend Offline"
+                  : "Checking API"
             }
           />
         }
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={refreshAll}>
-              <RefreshCw className="size-3.5" aria-hidden="true" />
+              <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Refresh</span>
             </Button>
 
             <Dialog open={quickDialogOpen} onOpenChange={setQuickDialogOpen}>
               <DialogTrigger asChild>
                 <Button variant="accent" size="sm">
-                  <Plus className="size-4" aria-hidden="true" />
+                  <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
                   <span>New Inspection</span>
                 </Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>Create New Road Inspection</DialogTitle>
+                  <DialogTitle>Create Road Inspection</DialogTitle>
                   <DialogDescription>
-                    Register an inspection record in FastAPI/PostgreSQL. You can attach road imagery or video on the Inspections workspace.
+                    Register an inspection record in FastAPI/PostgreSQL. Attach road imagery or video on the Inspections workspace.
                   </DialogDescription>
                 </DialogHeader>
 
-                <form onSubmit={handleQuickCreate} className="space-y-3.5" noValidate>
+                <form onSubmit={handleQuickCreate} className="space-y-4" noValidate>
                   <div className="space-y-1.5">
                     <Label htmlFor="quick-title">Inspection Title</Label>
                     <Input
                       id="quick-title"
-                      placeholder="e.g. I-90 Milepost 14.2 Westbound Survey"
+                      placeholder="I-90 Milepost 14.2 Westbound Survey"
                       aria-invalid={Boolean(form.formState.errors.title)}
                       {...form.register("title")}
                     />
                     {form.formState.errors.title && (
-                      <p className="text-xs text-destructive">
+                      <p className="text-xs text-destructive" role="alert">
                         {form.formState.errors.title.message}
                       </p>
                     )}
@@ -245,7 +251,7 @@ export function DashboardWorkspace() {
                       <Label htmlFor="quick-road">Road Corridor</Label>
                       <Input
                         id="quick-road"
-                        placeholder="e.g. W. Madison Arterial"
+                        placeholder="W. Madison Arterial"
                         {...form.register("road_name_snapshot")}
                       />
                     </div>
@@ -277,7 +283,7 @@ export function DashboardWorkspace() {
                     <Label htmlFor="quick-inspector">Inspector Name</Label>
                     <Input
                       id="quick-inspector"
-                      placeholder="e.g. A. Rivera, PE"
+                      placeholder="A. Rivera, PE"
                       {...form.register("inspector_name")}
                     />
                   </div>
@@ -287,7 +293,7 @@ export function DashboardWorkspace() {
                     <Textarea
                       id="quick-desc"
                       rows={3}
-                      placeholder="Surface distress observations, lane closure status, weather..."
+                      placeholder="Surface distress observations, lane closure status, weather"
                       {...form.register("description")}
                     />
                   </div>
@@ -317,7 +323,7 @@ export function DashboardWorkspace() {
 
       <DemoDataBanner
         title="Live API + Sample Analytics"
-        description="Subsystem health, AI readiness, and the Recent Inspections table query live FastAPI endpoints. Monthly trend charts and aggregate pothole/tonnage metrics display labeled demo fixtures until CV detection pipelines are integrated."
+        description="Subsystem health, AI readiness, and Recent Inspections query live FastAPI endpoints. Monthly trends and aggregate pothole/tonnage metrics display labeled sample fixtures until CV detection pipelines are integrated."
         actionHref="/inspections"
         actionLabel="Upload Inspection Media"
       />
@@ -357,25 +363,25 @@ export function DashboardWorkspace() {
             label="6-Month Material Forecast"
             value={displayedMaterialMass}
             icon={Scale}
-            footer="HMA + Cold Mix reference baseline"
+            footer="HMA + Cold Mix baseline"
             sourceBadge={<StatusBadge status="demo" label="Sample" showIcon={false} />}
           />
           <StatCard
             label="Sample Repair Allocation"
             value={formatCurrency(totalDemoBudgetUsd, currency, 0)}
             icon={DollarSign}
-            footer="Critical + High + Medium + Low tiers"
+            footer="Critical through Low tiers"
             sourceBadge={<StatusBadge status="demo" label="Sample" showIcon={false} />}
           />
         </div>
       </section>
 
-      {/* Analytical 7/5 Split */}
+      {/* Analytical 8/4 Split: Dominant Chart + Quiet Telemetry Rail */}
       <section
         aria-label="Analytics and Subsystem Status"
         className="grid grid-cols-1 gap-4 lg:grid-cols-12"
       >
-        <Card className="lg:col-span-7">
+        <Card className="lg:col-span-8">
           <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -383,7 +389,7 @@ export function DashboardWorkspace() {
                 <StatusBadge status="demo" label="Demo / Sample Data" />
               </div>
               <CardDescription>
-                6-month sample inspection volume, estimated asphalt tonnage, and defect severity distribution.
+                6-month sample inspection volume, estimated asphalt tonnage, and defect severity distribution
               </CardDescription>
             </div>
           </CardHeader>
@@ -397,7 +403,7 @@ export function DashboardWorkspace() {
 
               <TabsContent value="trends">
                 <div
-                  className="h-[280px] w-full pt-2"
+                  className="h-72 w-full pt-3 sm:h-80"
                   role="img"
                   aria-label="Area chart showing monthly sample inspections and estimated asphalt tonnage from July to December"
                 >
@@ -408,15 +414,15 @@ export function DashboardWorkspace() {
                     >
                       <CartesianGrid
                         strokeDasharray="3 3"
-                        className="stroke-border/70"
+                        className="stroke-border"
                       />
                       <XAxis
                         dataKey="month"
-                        tick={{ fontSize: 11, fill: "currentColor" }}
+                        tick={{ fontSize: 12, fill: "currentColor" }}
                         className="font-mono text-muted-foreground"
                       />
                       <YAxis
-                        tick={{ fontSize: 11, fill: "currentColor" }}
+                        tick={{ fontSize: 12, fill: "currentColor" }}
                         className="font-mono text-muted-foreground"
                       />
                       <Tooltip
@@ -425,40 +431,40 @@ export function DashboardWorkspace() {
                           borderColor: "var(--color-border)",
                           borderRadius: "6px",
                           fontSize: "12px",
-                          fontFamily: "var(--font-heading)",
+                          fontFamily: "var(--font-mono)",
                         }}
                       />
                       <Area
                         type="monotone"
                         dataKey="potholesDetected"
                         name="Sample Potholes"
-                        stroke="#1E40AF"
-                        fill="#1E40AF"
-                        fillOpacity={0.18}
+                        stroke="var(--color-accent)"
+                        fill="var(--color-accent)"
+                        fillOpacity={0.14}
                         strokeWidth={2}
                       />
                       <Area
                         type="monotone"
                         dataKey="inspections"
                         name="Sample Inspections"
-                        stroke="#D97706"
-                        fill="#D97706"
-                        fillOpacity={0.14}
-                        strokeWidth={2}
-                        strokeDasharray="5 3"
+                        stroke="var(--color-muted-foreground)"
+                        fill="var(--color-muted-foreground)"
+                        fillOpacity={0.08}
+                        strokeWidth={1.75}
+                        strokeDasharray="4 4"
                       />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
                   <span className="font-mono tabular-nums">
                     Peak month: Dec (31 inspections / 72 sample defects)
                   </span>
                   <Link
                     href="/estimates"
-                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
                   >
-                    <Calculator className="size-3.5" aria-hidden="true" />
+                    <Calculator className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
                     <span>Open Deterministic Estimator</span>
                   </Link>
                 </div>
@@ -466,7 +472,7 @@ export function DashboardWorkspace() {
 
               <TabsContent value="severity">
                 <div
-                  className="h-[280px] w-full pt-2"
+                  className="h-72 w-full pt-3 sm:h-80"
                   role="img"
                   aria-label="Bar chart showing pothole counts across critical, high, medium, and low depth tiers"
                 >
@@ -477,15 +483,15 @@ export function DashboardWorkspace() {
                     >
                       <CartesianGrid
                         strokeDasharray="3 3"
-                        className="stroke-border/70"
+                        className="stroke-border"
                       />
                       <XAxis
                         dataKey="severity"
-                        tick={{ fontSize: 11, fill: "currentColor" }}
+                        tick={{ fontSize: 12, fill: "currentColor" }}
                         className="font-mono text-muted-foreground"
                       />
                       <YAxis
-                        tick={{ fontSize: 11, fill: "currentColor" }}
+                        tick={{ fontSize: 12, fill: "currentColor" }}
                         className="font-mono text-muted-foreground"
                       />
                       <Tooltip
@@ -494,28 +500,28 @@ export function DashboardWorkspace() {
                           borderColor: "var(--color-border)",
                           borderRadius: "6px",
                           fontSize: "12px",
-                          fontFamily: "var(--font-heading)",
+                          fontFamily: "var(--font-mono)",
                         }}
                       />
                       <Bar
                         dataKey="count"
                         name="Defect Count"
-                        fill="#1E40AF"
+                        fill="var(--color-primary)"
                         radius={[4, 4, 0, 0]}
                       />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
                   <span className="font-mono tabular-nums">
                     Critical + High priority share: 27 of 72 sample defects
                   </span>
                   <Link
                     href="/potholes"
-                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
                   >
                     <span>Inspect Pothole Catalog</span>
-                    <ArrowRight className="size-3.5" aria-hidden="true" />
+                    <ArrowRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
                   </Link>
                 </div>
               </TabsContent>
@@ -523,8 +529,8 @@ export function DashboardWorkspace() {
           </CardContent>
         </Card>
 
-        {/* Live Subsystem Health & AI Readiness */}
-        <Card className="lg:col-span-5">
+        {/* Live Subsystem Health Rail */}
+        <Card className="lg:col-span-4">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle>Live Subsystem Status</CardTitle>
@@ -532,36 +538,44 @@ export function DashboardWorkspace() {
                 href="/settings"
                 className="text-xs font-medium text-primary hover:underline"
               >
-                Full Diagnostics
+                Diagnostics
               </Link>
             </div>
             <CardDescription>
-              Real-time probes for FastAPI, database connectivity, Gemini LLM, and CV stub readiness.
+              Real-time probes for FastAPI, database, Gemini, and CV interfaces
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="space-y-3">
-            {healthQuery.isLoading || dbHealthQuery.isLoading || aiStatusQuery.isLoading ? (
+          <CardContent>
+            {healthQuery.isLoading ||
+            dbHealthQuery.isLoading ||
+            aiStatusQuery.isLoading ? (
               <LoadingState rows={4} />
-            ) : healthQuery.isError && dbHealthQuery.isError && aiStatusQuery.isError ? (
+            ) : healthQuery.isError &&
+              dbHealthQuery.isError &&
+              aiStatusQuery.isError ? (
               <ErrorState
                 title="FastAPI Backend Unreachable"
                 error={healthQuery.error}
                 onRetry={refreshAll}
               />
             ) : (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Server className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <div className="divide-y divide-border rounded-md border border-border bg-raised/40">
+                <div className="flex items-center justify-between gap-2 px-3 py-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Server
+                      className="size-4 shrink-0 text-muted-foreground"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-foreground">
                         FastAPI v1 Service
                       </p>
-                      <p className="truncate font-mono text-[11px] text-muted-foreground">
+                      <p className="truncate font-mono text-xs text-muted-foreground">
                         {healthQuery.data
                           ? `${healthQuery.data.service} v${healthQuery.data.version}`
-                          : "Health endpoint unreachable"}
+                          : "Unreachable"}
                       </p>
                     </div>
                   </div>
@@ -570,14 +584,18 @@ export function DashboardWorkspace() {
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Database className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-2 px-3 py-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Database
+                      className="size-4 shrink-0 text-muted-foreground"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-foreground">
                         Database Engine
                       </p>
-                      <p className="truncate font-mono text-[11px] text-muted-foreground">
+                      <p className="truncate font-mono text-xs tabular-nums text-muted-foreground">
                         {dbHealthQuery.data
                           ? `${dbHealthQuery.data.dialect} · ${
                               dbHealthQuery.data.latency_ms !== null
@@ -593,17 +611,21 @@ export function DashboardWorkspace() {
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Cpu className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-2 px-3 py-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Cpu
+                      className="size-4 shrink-0 text-muted-foreground"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-foreground">
                         Gemini LLM Service
                       </p>
-                      <p className="truncate font-mono text-[11px] text-muted-foreground">
+                      <p className="truncate font-mono text-xs tabular-nums text-muted-foreground">
                         {aiStatusQuery.data?.gemini
                           ? `${aiStatusQuery.data.gemini.model} (${aiStatusQuery.data.gemini.rate_limit_rpm} rpm)`
-                          : "AI status unavailable"}
+                          : "Status unavailable"}
                       </p>
                     </div>
                   </div>
@@ -616,30 +638,38 @@ export function DashboardWorkspace() {
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Activity className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-2 px-3 py-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Activity
+                      className="size-4 shrink-0 text-muted-foreground"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-foreground">
-                        CV Detection &amp; Depth Stubs
+                        CV Detection &amp; Depth
                       </p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        {aiStatusQuery.data?.cv_services?.length ?? 5} modular interfaces prepared
+                      <p className="truncate text-xs text-muted-foreground">
+                        {aiStatusQuery.data?.cv_services?.length ?? 5} interfaces prepared
                       </p>
                     </div>
                   </div>
                   <StatusBadge status="not_integrated" />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <CheckCircle2 className="size-4 shrink-0 text-green-600 dark:text-green-400" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-2 px-3 py-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <CheckCircle2
+                      className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-foreground">
-                        Material Estimation Engine
+                        Material Estimator
                       </p>
-                      <p className="truncate text-[11px] text-muted-foreground">
-                        Deterministic Python math + unit conversions
+                      <p className="truncate text-xs text-muted-foreground">
+                        Deterministic Python math
                       </p>
                     </div>
                   </div>
@@ -658,13 +688,14 @@ export function DashboardWorkspace() {
             <div>
               <CardTitle>Recent Inspections</CardTitle>
               <CardDescription>
-                Live records fetched from <code className="font-mono text-[11px]">GET /api/v1/inspections</code>.
+                Live records fetched from{" "}
+                <code className="font-mono text-xs">GET /api/v1/inspections</code>
               </CardDescription>
             </div>
             <Button variant="outline" size="sm" asChild>
               <Link href="/inspections">
                 <span>View All Inspections</span>
-                <ArrowRight className="size-3.5" aria-hidden="true" />
+                <ArrowRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               </Link>
             </Button>
           </CardHeader>
@@ -682,7 +713,7 @@ export function DashboardWorkspace() {
               <EmptyState
                 icon={Camera}
                 title="No inspections recorded yet"
-                description="Create your first inspection or upload road surface imagery/video to start building your field database."
+                description="Create your first inspection or upload road surface imagery or video to populate your field database."
                 actionLabel="Open Inspections & Uploader"
                 onAction={() => router.push("/inspections")}
               />
@@ -708,8 +739,8 @@ export function DashboardWorkspace() {
                       <TableCell className="text-muted-foreground">
                         {item.road_name_snapshot || "—"}
                       </TableCell>
-                      <TableCell className="font-mono text-xs uppercase text-muted-foreground">
-                        {item.capture_source}
+                      <TableCell className="font-mono text-xs text-muted-foreground">
+                        {item.capture_source.replace(/_/g, " ")}
                       </TableCell>
                       <TableCell>
                         <StatusBadge status={item.status} />

@@ -24,11 +24,11 @@ interface LeafletMapCanvasProps {
 }
 
 const SEVERITY_COLORS: Record<MapPointItem["severity"], string> = {
-  critical: "#DC2626",
-  high: "#EA580C",
-  medium: "#D97706",
-  low: "#16A34A",
-  live: "#1E40AF",
+  critical: "#B91C1C",
+  high: "#C2410C",
+  medium: "#B45309",
+  low: "#15803D",
+  live: "#1B3B6F",
 };
 
 function escapeHtml(raw: string): string {

@@ -3,17 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
-import {
-  Calculator,
-  CheckCircle2,
-  Ruler,
-  Scale,
-  Search,
-  SlidersHorizontal,
-} from "lucide-react";
+import { Calculator, Ruler, Search } from "lucide-react";
 import { DemoDataBanner } from "@/components/shared/DemoDataBanner";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { StatCard } from "@/components/shared/StatCard";
 import { EmptyState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -128,7 +120,7 @@ export function MeasurementsWorkspace() {
     : {
         initial: { opacity: 0, y: 8 },
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.2, ease: "easeOut" as const },
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
   const toEstimatorHref = (m: DemoMeasurementRecord) => {
@@ -148,7 +140,7 @@ export function MeasurementsWorkspace() {
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="Pothole Metrology & Measurements"
-        description="Dimensional geometry, surface area, volume integration methodology, camera calibration, and field verification status."
+        description="Dimensional geometry, surface area, volume integration methodology, and field verification"
         badge={<StatusBadge status="demo" label="Demo / Sample Data" />}
         actions={
           <div className="flex items-center gap-1 rounded-md border border-border bg-card p-1">
@@ -181,104 +173,122 @@ export function MeasurementsWorkspace() {
         actionLabel="Open Estimation Studio"
       />
 
-      {/* KPI Summary Strip */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label={`Filtered Volume (${volumeLabel})`}
-          value={fmtVol(totalVolumeM3)}
-          icon={Scale}
-          footer={`${filtered.length} measurement records`}
-        />
-        <StatCard
-          label="Physically Verified"
-          value={`${verifiedCount} / ${filtered.length}`}
-          icon={CheckCircle2}
-          footer="Laser rod / straightedge confirmed"
-        />
-        <StatCard
-          label="Calibrated Captures"
-          value={`${calibratedCount} / ${filtered.length}`}
-          icon={Ruler}
-          footer="Known GSD or reference target"
-        />
-        <StatCard
-          label="Mean Confidence"
-          value={`${formatNumber(avgConfidence, 1)}%`}
-          icon={SlidersHorizontal}
-          footer="Sample metrology precision"
-        />
+      {/* Compact Instrument Summary Strip */}
+      <div className="grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-card sm:divide-y-0 sm:divide-x lg:grid-cols-4">
+        <div className="p-4">
+          <span className="text-xs font-medium text-muted-foreground">
+            Filtered Volume ({volumeLabel})
+          </span>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
+            {fmtVol(totalVolumeM3)}
+          </div>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            {filtered.length} measurement records
+          </span>
+        </div>
+        <div className="p-4">
+          <span className="text-xs font-medium text-muted-foreground">
+            Physically Verified
+          </span>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
+            {verifiedCount} / {filtered.length}
+          </div>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            Laser rod / straightedge
+          </span>
+        </div>
+        <div className="p-4">
+          <span className="text-xs font-medium text-muted-foreground">
+            Calibrated Captures
+          </span>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
+            {calibratedCount} / {filtered.length}
+          </div>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            Known GSD or target
+          </span>
+        </div>
+        <div className="p-4">
+          <span className="text-xs font-medium text-muted-foreground">
+            Mean Confidence
+          </span>
+          <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
+            {formatNumber(avgConfidence, 1)}%
+          </div>
+          <span className="mt-0.5 block text-xs text-muted-foreground">
+            Sample metrology precision
+          </span>
+        </div>
       </div>
 
       {/* Filter Bar */}
-      <Card className="p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-4">
-            <Search
-              className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              aria-label="Search measurement ID, pothole ID, or road"
-              placeholder="Search MSR-ID, PH-ID, or road..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
-            />
-          </div>
-
-          <div className="md:col-span-3">
-            <Select value={methodologyFilter} onValueChange={setMethodologyFilter}>
-              <SelectTrigger aria-label="Filter by methodology">
-                <SelectValue placeholder="All Methodologies" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Methodologies</SelectItem>
-                <SelectItem value="rectangular_prism">rectangular_prism</SelectItem>
-                <SelectItem value="elliptical_prism">elliptical_prism</SelectItem>
-                <SelectItem value="pixel_depth_grid">pixel_depth_grid</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="md:col-span-2">
-            <Select value={calibrationFilter} onValueChange={setCalibrationFilter}>
-              <SelectTrigger aria-label="Filter by calibration status">
-                <SelectValue placeholder="All Calibration" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Calibration</SelectItem>
-                <SelectItem value="calibrated">Calibrated</SelectItem>
-                <SelectItem value="uncalibrated">Uncalibrated</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="md:col-span-2">
-            <Select value={verificationFilter} onValueChange={setVerificationFilter}>
-              <SelectTrigger aria-label="Filter by verification status">
-                <SelectValue placeholder="All Verification" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Verification</SelectItem>
-                <SelectItem value="physically_verified">Physically Verified</SelectItem>
-                <SelectItem value="estimated">Estimated</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="md:col-span-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={resetFilters}
-            >
-              Reset
-            </Button>
-          </div>
+      <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-card p-3 md:grid-cols-12">
+        <div className="relative md:col-span-4">
+          <Search
+            className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            aria-label="Search measurement ID, pothole ID, or road"
+            placeholder="Search MSR-ID, PH-ID, or road"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+          />
         </div>
-      </Card>
+
+        <div className="md:col-span-3">
+          <Select value={methodologyFilter} onValueChange={setMethodologyFilter}>
+            <SelectTrigger aria-label="Filter by methodology">
+              <SelectValue placeholder="All Methodologies" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Methodologies</SelectItem>
+              <SelectItem value="rectangular_prism">rectangular_prism</SelectItem>
+              <SelectItem value="elliptical_prism">elliptical_prism</SelectItem>
+              <SelectItem value="pixel_depth_grid">pixel_depth_grid</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="md:col-span-2">
+          <Select value={calibrationFilter} onValueChange={setCalibrationFilter}>
+            <SelectTrigger aria-label="Filter by calibration status">
+              <SelectValue placeholder="All Calibration" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Calibration</SelectItem>
+              <SelectItem value="calibrated">Calibrated</SelectItem>
+              <SelectItem value="uncalibrated">Uncalibrated</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="md:col-span-2">
+          <Select value={verificationFilter} onValueChange={setVerificationFilter}>
+            <SelectTrigger aria-label="Filter by verification status">
+              <SelectValue placeholder="All Verification" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Verification</SelectItem>
+              <SelectItem value="physically_verified">Physically Verified</SelectItem>
+              <SelectItem value="estimated">Estimated</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="md:col-span-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={resetFilters}
+          >
+            Reset
+          </Button>
+        </div>
+      </div>
 
       {/* Main Metrology Table */}
       {filtered.length === 0 ? (
@@ -294,7 +304,9 @@ export function MeasurementsWorkspace() {
           <CardHeader>
             <CardTitle>Dimensional Metrology Table</CardTitle>
             <CardDescription>
-              Values dynamically display in {isImperial ? "Imperial (ft / ft² / ft³)" : "Metric (m / m² / m³)"} using the workspace unit preference.
+              Values display in{" "}
+              {isImperial ? "Imperial (ft / ft² / ft³)" : "Metric (m / m² / m³)"}{" "}
+              using workspace preferences
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -327,15 +339,15 @@ export function MeasurementsWorkspace() {
                         <button
                           type="button"
                           onClick={() => setSelectedId(item.id)}
-                          className="text-left font-mono text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                          className="rounded text-left font-mono text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {item.id}
                         </button>
-                        <span className="block font-mono text-[11px] text-muted-foreground">
+                        <span className="block font-mono text-xs text-muted-foreground">
                           {item.potholeId}
                         </span>
                       </TableCell>
-                      <TableCell className="max-w-[180px] truncate font-medium text-foreground">
+                      <TableCell className="max-w-44 truncate font-medium text-foreground">
                         {item.roadName}
                       </TableCell>
                       <TableCell className="text-right font-mono tabular-nums whitespace-nowrap">
@@ -354,7 +366,7 @@ export function MeasurementsWorkspace() {
                         {fmtVol(item.volumeM3)}
                       </TableCell>
                       <TableCell>
-                        <code className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                        <code className="rounded border border-border bg-raised px-1.5 py-0.5 font-mono text-xs text-foreground">
                           {item.methodology}
                         </code>
                       </TableCell>
@@ -384,9 +396,9 @@ export function MeasurementsWorkspace() {
         </Card>
       )}
 
-      {/* Selected Measurement Breakdown Card */}
+      {/* Selected Measurement Breakdown */}
       {selected && (
-        <Card>
+        <Card className="border-l-2 border-l-accent">
           <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle>
@@ -405,16 +417,16 @@ export function MeasurementsWorkspace() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-              <div className="rounded-md border border-border p-3">
-                <span className="block text-[11px] text-muted-foreground">
+              <div className="rounded-md border border-border bg-raised/40 p-3">
+                <span className="block text-xs text-muted-foreground">
                   Calibration Reference
                 </span>
                 <span className="mt-1 block font-medium text-foreground">
                   {selected.calibrationReference || "None (Uncalibrated heuristic)"}
                 </span>
               </div>
-              <div className="rounded-md border border-border p-3">
-                <span className="block text-[11px] text-muted-foreground">
+              <div className="rounded-md border border-border bg-raised/40 p-3">
+                <span className="block text-xs text-muted-foreground">
                   Pixel Ground Sample Distance
                 </span>
                 <span className="mt-1 block font-mono tabular-nums font-semibold text-foreground">
@@ -423,8 +435,8 @@ export function MeasurementsWorkspace() {
                     : "Not applicable"}
                 </span>
               </div>
-              <div className="rounded-md border border-border p-3">
-                <span className="block text-[11px] text-muted-foreground">
+              <div className="rounded-md border border-border bg-raised/40 p-3">
+                <span className="block text-xs text-muted-foreground">
                   Canonical Metric Dimensions
                 </span>
                 <span className="mt-1 block font-mono tabular-nums text-foreground">
@@ -432,8 +444,8 @@ export function MeasurementsWorkspace() {
                   {selected.depthM.toFixed(3)}m
                 </span>
               </div>
-              <div className="rounded-md border border-border p-3">
-                <span className="block text-[11px] text-muted-foreground">
+              <div className="rounded-md border border-border bg-raised/40 p-3">
+                <span className="block text-xs text-muted-foreground">
                   Audit Status
                 </span>
                 <div className="mt-1 flex flex-wrap gap-1.5">

@@ -25,23 +25,24 @@ export function DemoDataBanner({
     <div
       role="status"
       className={cn(
-        "flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50/75 px-3.5 py-2.5 text-amber-950 dark:border-amber-800/80 dark:bg-amber-950/35 dark:text-amber-100 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-3 rounded-lg border border-border border-l-2 border-l-accent bg-card px-4 py-3 text-foreground shadow-sm dark:shadow-none sm:flex-row sm:items-center sm:justify-between",
         className
       )}
     >
-      <div className="flex items-start gap-2.5">
+      <div className="flex items-start gap-3">
         <Info
-          className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300"
+          className="mt-0.5 size-4 shrink-0 text-accent"
+          strokeWidth={1.75}
           aria-hidden="true"
         />
         <div className="space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-heading text-xs font-semibold tracking-tight">
+            <span className="font-heading text-xs font-semibold tracking-tight text-foreground">
               {title}
             </span>
             <StatusBadge status="demo" label={badgeLabel} showIcon={false} />
           </div>
-          <p className="text-xs leading-relaxed text-amber-900/90 dark:text-amber-200/90">
+          <p className="text-xs leading-relaxed text-muted-foreground">
             {description}
           </p>
         </div>
@@ -50,7 +51,7 @@ export function DemoDataBanner({
       {actionHref && actionLabel && (
         <Link
           href={actionHref}
-          className="inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-amber-400 bg-white/80 px-3 text-xs font-medium text-amber-950 transition-colors duration-150 hover:bg-white dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/70"
+          className="inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-border bg-raised px-3 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {actionLabel}
         </Link>

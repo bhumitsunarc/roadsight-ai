@@ -11,7 +11,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { isNavItemActive, NAV_GROUPS } from "@/components/layout/Sidebar";
+import { isNavItemActive, NAV_GROUPS } from "@/components/layout/nav-items";
 import { cn } from "@/lib/utils";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { setMobileNavOpen } from "@/store/slices/uiSlice";
@@ -26,16 +26,16 @@ export function MobileNav() {
       open={open}
       onOpenChange={(next) => dispatch(setMobileNavOpen(next))}
     >
-      <SheetContent side="left" className="flex flex-col p-0">
+      <SheetContent side="left" className="flex flex-col bg-sidebar p-0">
         <SheetHeader className="border-b border-border px-4 py-3.5">
           <div className="flex items-center gap-2.5 pr-8">
-            <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-on-primary">
-              <ScanLine className="size-4" strokeWidth={2} aria-hidden="true" />
+            <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-foreground">
+              <ScanLine className="size-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
             </span>
             <div className="min-w-0 text-left">
-              <SheetTitle className="text-sm">RoadSight AI</SheetTitle>
-              <SheetDescription className="text-[11px]">
-                Pavement Inspection &amp; Estimation
+              <SheetTitle className="text-sm font-semibold">RoadSight AI</SheetTitle>
+              <SheetDescription className="font-mono text-xs">
+                Survey &amp; Repair
               </SheetDescription>
             </div>
           </div>
@@ -43,11 +43,11 @@ export function MobileNav() {
 
         <nav
           aria-label="Mobile Navigation"
-          className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
+          className="flex-1 overflow-y-auto px-3 py-4"
         >
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="space-y-1">
-              <div className="px-2.5 pb-1 font-heading text-[11px] font-semibold tracking-tight text-muted-foreground">
+          {NAV_GROUPS.map((group, groupIdx) => (
+            <div key={group.title} className={cn(groupIdx > 0 && "mt-6")}>
+              <div className="px-2.5 pb-2 text-xs font-medium text-muted-foreground">
                 {group.title}
               </div>
               <ul className="space-y-1">
@@ -63,12 +63,15 @@ export function MobileNav() {
                         className={cn(
                           "flex min-h-[44px] items-center gap-3 rounded-md px-3 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           active
-                            ? "border-l-2 border-primary bg-primary/10 font-medium text-primary dark:bg-primary/15 dark:text-blue-300"
-                            : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                            ? "border-l-2 border-accent bg-card font-medium text-foreground shadow-sm dark:shadow-none"
+                            : "text-muted-foreground hover:bg-raised/70 hover:text-foreground"
                         )}
                       >
                         <Icon
-                          className="size-4 shrink-0"
+                          className={cn(
+                            "size-4 shrink-0",
+                            active ? "text-foreground" : "text-muted-foreground"
+                          )}
                           strokeWidth={1.75}
                           aria-hidden="true"
                         />

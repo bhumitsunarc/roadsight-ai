@@ -67,7 +67,7 @@ export function ClerkAuthView({ mode }: { mode: "sign-in" | "sign-up" }) {
               Copy <code className="font-mono font-semibold">frontend/.env.example</code> to{" "}
               <code className="font-mono font-semibold">frontend/.env.local</code> and configure valid Clerk credentials:
             </p>
-            <pre className="overflow-x-auto rounded border border-border bg-card p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+            <pre className="overflow-x-auto rounded border border-border bg-raised p-3 font-mono text-xs leading-relaxed text-foreground">
 {`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_...
 CLERK_SECRET_KEY=sk_test_...
 NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in

@@ -135,14 +135,14 @@ export function RoadMapWorkspace() {
     : {
         initial: { opacity: 0, y: 8 },
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.2, ease: "easeOut" as const },
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="Road Defect & Corridor Map"
-        description="Geospatial explorer combining labeled sample pothole coordinates with any live GPS-tagged inspections."
+        description="Geospatial explorer combining labeled sample pothole coordinates with live GPS-tagged inspections"
         badge={<StatusBadge status="demo" label="Demo + Live GPS Overlay" />}
         actions={
           <Button
@@ -150,7 +150,7 @@ export function RoadMapWorkspace() {
             size="sm"
             onClick={() => void inspectionsQuery.refetch()}
           >
-            <RefreshCw className="size-3.5" aria-hidden="true" />
+            <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span>Sync Live Coordinates</span>
           </Button>
         }
@@ -158,7 +158,7 @@ export function RoadMapWorkspace() {
 
       <DemoDataBanner
         title="Demo / Sample Data + Live Inspection Coordinates"
-        description="Sample markers illustrate severity color-coding across Chicago arterial corridors. Any live inspection created with latitude/longitude in Inspections automatically overlays in blue."
+        description="Sample markers illustrate severity color-coding across arterial corridors. Live inspections created with latitude/longitude in Inspections overlay automatically."
         actionHref="/inspections"
         actionLabel="Add GPS Inspection"
       />
@@ -172,68 +172,66 @@ export function RoadMapWorkspace() {
       )}
 
       {/* Filter Bar */}
-      <Card className="p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="relative md:col-span-5">
-            <Search
-              className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              aria-label="Filter map markers by road or ID"
-              placeholder="Filter by corridor, road code, or ID..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-9"
-            />
-          </div>
-
-          <div className="md:col-span-3">
-            <Select value={severityFilter} onValueChange={setSeverityFilter}>
-              <SelectTrigger aria-label="Filter map by severity">
-                <SelectValue placeholder="All Severities" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Severities</SelectItem>
-                <SelectItem value="critical">Critical</SelectItem>
-                <SelectItem value="high">High</SelectItem>
-                <SelectItem value="medium">Medium</SelectItem>
-                <SelectItem value="low">Low</SelectItem>
-                <SelectItem value="live">Live Inspections</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="md:col-span-3">
-            <Select value={sourceFilter} onValueChange={setSourceFilter}>
-              <SelectTrigger aria-label="Filter map by source">
-                <SelectValue placeholder="All Sources" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Sources (Demo + Live)</SelectItem>
-                <SelectItem value="demo">Demo / Sample Only</SelectItem>
-                <SelectItem value="live">Live DB Only</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="md:col-span-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={resetFilters}
-            >
-              Reset
-            </Button>
-          </div>
+      <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-card p-3 md:grid-cols-12">
+        <div className="relative md:col-span-5">
+          <Search
+            className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            aria-label="Filter map markers by road or ID"
+            placeholder="Filter by corridor, road code, or ID"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+          />
         </div>
-      </Card>
 
-      {/* 8/4 Split: Leaflet Map + Keyboard Coordinate List */}
+        <div className="md:col-span-3">
+          <Select value={severityFilter} onValueChange={setSeverityFilter}>
+            <SelectTrigger aria-label="Filter map by severity">
+              <SelectValue placeholder="All Severities" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Severities</SelectItem>
+              <SelectItem value="critical">Critical</SelectItem>
+              <SelectItem value="high">High</SelectItem>
+              <SelectItem value="medium">Medium</SelectItem>
+              <SelectItem value="low">Low</SelectItem>
+              <SelectItem value="live">Live Inspections</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="md:col-span-3">
+          <Select value={sourceFilter} onValueChange={setSourceFilter}>
+            <SelectTrigger aria-label="Filter map by source">
+              <SelectValue placeholder="All Sources" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Sources (Demo + Live)</SelectItem>
+              <SelectItem value="demo">Demo / Sample Only</SelectItem>
+              <SelectItem value="live">Live DB Only</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="md:col-span-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={resetFilters}
+          >
+            Reset
+          </Button>
+        </div>
+      </div>
+
+      {/* 8/4 Spatial Viewport + Coordinate Rail */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-8 space-y-2">
+        <div className="lg:col-span-8 space-y-2.5">
           {filteredPoints.length === 0 ? (
             <EmptyState
               icon={MapPin}
@@ -250,38 +248,36 @@ export function RoadMapWorkspace() {
             />
           )}
 
-          {/* Legend */}
-          <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-4 rounded-md border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground">
             <span className="font-heading font-semibold text-foreground">
-              Pin Legend:
+              Pin Legend
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#DC2626]" />
+              <span className="size-2.5 rounded-full bg-[#B91C1C]" />
               Critical
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#EA580C]" />
+              <span className="size-2.5 rounded-full bg-[#C2410C]" />
               High
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#D97706]" />
+              <span className="size-2.5 rounded-full bg-[#B45309]" />
               Medium
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#16A34A]" />
+              <span className="size-2.5 rounded-full bg-[#15803D]" />
               Low
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#1E40AF]" />
+              <span className="size-2.5 rounded-full bg-[#1B3B6F]" />
               Live DB Inspection
             </span>
           </div>
         </div>
 
-        {/* Right 4-col: Selected Marker & Keyboard Coordinate List */}
         <div className="lg:col-span-4 space-y-4">
           {selectedPoint && (
-            <Card>
+            <Card className="border-l-2 border-l-accent">
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle className="text-sm">{selectedPoint.roadName}</CardTitle>
@@ -298,31 +294,31 @@ export function RoadMapWorkspace() {
                     }
                   />
                 </div>
-                <CardDescription className="font-mono text-[11px]">
+                <CardDescription className="font-mono text-xs">
                   {selectedPoint.id} · {selectedPoint.roadCode}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between rounded border border-border bg-muted/40 px-2.5 py-2">
+              <CardContent className="space-y-2 text-xs">
+                <div className="flex items-center justify-between rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="text-muted-foreground">Coordinates</span>
                   <span className="font-mono tabular-nums font-medium text-foreground">
                     {selectedPoint.latitude.toFixed(4)},{" "}
                     {selectedPoint.longitude.toFixed(4)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between rounded border border-border bg-muted/40 px-2.5 py-2">
+                <div className="flex items-center justify-between rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="text-muted-foreground">Telemetry</span>
                   <span className="font-mono text-foreground">
                     {selectedPoint.subtitle}
                   </span>
                 </div>
-                <div className="flex items-center justify-between rounded border border-border bg-muted/40 px-2.5 py-2">
+                <div className="flex items-center justify-between rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="text-muted-foreground">Timestamp</span>
                   <span className="font-mono tabular-nums text-foreground">
                     {formatDateTime(selectedPoint.capturedAt)}
                   </span>
                 </div>
-                <div className="pt-1">
+                <div className="pt-2">
                   <Button variant="outline" size="sm" className="w-full" asChild>
                     <Link
                       href={
@@ -348,10 +344,10 @@ export function RoadMapWorkspace() {
             <CardHeader>
               <CardTitle>Coordinate Index ({filteredPoints.length})</CardTitle>
               <CardDescription>
-                Keyboard-accessible marker list. Select any point to center map.
+                Select any coordinate row to focus the map marker
               </CardDescription>
             </CardHeader>
-            <CardContent className="max-h-[320px] space-y-2 overflow-y-auto pr-2">
+            <CardContent className="max-h-80 space-y-2 overflow-y-auto pr-2">
               {filteredPoints.map((pt) => {
                 const active = selectedPoint?.id === pt.id;
                 return (
@@ -360,10 +356,10 @@ export function RoadMapWorkspace() {
                     type="button"
                     onClick={() => setSelectedId(pt.id)}
                     className={cn(
-                      "w-full rounded-md border px-3 py-2 text-left text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "w-full rounded-md border px-3 py-2.5 text-left text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       active
-                        ? "border-primary bg-primary/5"
-                        : "border-border bg-card hover:bg-muted/50"
+                        ? "border-border border-l-2 border-l-accent bg-raised/60"
+                        : "border-border bg-card hover:bg-raised/40"
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -376,7 +372,7 @@ export function RoadMapWorkspace() {
                         showIcon={false}
                       />
                     </div>
-                    <div className="mt-1 flex items-center justify-between font-mono text-[11px] tabular-nums text-muted-foreground">
+                    <div className="mt-1 flex items-center justify-between font-mono text-xs tabular-nums text-muted-foreground">
                       <span>{pt.id}</span>
                       <span>
                         {pt.latitude.toFixed(4)}, {pt.longitude.toFixed(4)}

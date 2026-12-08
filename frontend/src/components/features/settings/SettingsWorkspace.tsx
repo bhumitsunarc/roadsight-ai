@@ -79,7 +79,7 @@ export function SettingsWorkspace() {
     void systemInfoQuery.refetch();
     void dbHealthQuery.refetch();
     void aiStatusQuery.refetch();
-    toast.info("Refreshing backend diagnostics...");
+    toast.info("Refreshing backend diagnostics");
   };
 
   const motionProps = shouldReduceMotion
@@ -87,17 +87,17 @@ export function SettingsWorkspace() {
     : {
         initial: { opacity: 0, y: 8 },
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.2, ease: "easeOut" as const },
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="Workspace & System Settings"
-        description="Configure local unit/currency preferences, inspect Clerk auth mode, and verify live FastAPI, Database, Gemini, and CV subsystem health."
+        description="Configure unit and currency preferences, inspect Clerk auth posture, and verify FastAPI, Database, Gemini, and CV subsystem health"
         actions={
           <Button variant="secondary" size="sm" onClick={refreshDiagnostics}>
-            <RefreshCw className="size-3.5" aria-hidden="true" />
+            <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span>Refresh Diagnostics</span>
           </Button>
         }
@@ -108,11 +108,11 @@ export function SettingsWorkspace() {
         <Card className="lg:col-span-7">
           <CardHeader>
             <div className="flex items-center gap-2">
-              <SlidersHorizontal className="size-4 text-primary" aria-hidden="true" />
+              <SlidersHorizontal className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
               <CardTitle>Workspace Preferences</CardTitle>
             </div>
             <CardDescription>
-              Stored in Redux state and applied across Measurements, Dashboard, Reports, and Material Estimation.
+              Stored in Redux state and applied across Measurements, Dashboard, Reports, and Material Estimation
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -195,16 +195,16 @@ export function SettingsWorkspace() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="light">Light Mode (Field Daylight)</SelectItem>
-                    <SelectItem value="dark">Dark Mode (Asphalt Navy)</SelectItem>
+                    <SelectItem value="light">Light Mode (Survey Paper)</SelectItem>
+                    <SelectItem value="dark">Dark Mode (Asphalt Graphite)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-raised/50 px-3 py-2.5 text-xs">
               <span className="inline-flex items-center gap-2 text-muted-foreground">
-                <Bell className="size-4 text-primary" aria-hidden="true" />
+                <Bell className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
                 <span>
                   Unread workspace notifications:{" "}
                   <strong className="font-mono tabular-nums text-foreground">
@@ -228,12 +228,11 @@ export function SettingsWorkspace() {
           </CardContent>
         </Card>
 
-        {/* Clerk Auth Card */}
         <Card className="lg:col-span-5">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <KeyRound className="size-4 text-primary" aria-hidden="true" />
+                <KeyRound className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
                 <CardTitle>Authentication (Clerk)</CardTitle>
               </div>
               <StatusBadge
@@ -242,17 +241,18 @@ export function SettingsWorkspace() {
               />
             </div>
             <CardDescription>
-              Conditional Clerk middleware and hook-safe <code className="font-mono text-[11px]">AppAuthContext</code>.
+              Conditional Clerk middleware and hook-safe{" "}
+              <code className="font-mono text-xs">AppAuthContext</code>
             </CardDescription>
           </CardHeader>
 
           <CardContent className="space-y-3 text-xs">
-            <div className="rounded-md border border-border bg-muted/40 p-3 space-y-1">
+            <div className="rounded-md border border-border bg-raised/50 p-3 space-y-1">
               <div className="flex items-center gap-2 font-medium text-foreground">
-                <UserCheck className="size-4 text-primary" aria-hidden="true" />
+                <UserCheck className="size-4 text-primary" strokeWidth={1.75} aria-hidden="true" />
                 <span>{auth.user?.fullName || "Unauthenticated"}</span>
               </div>
-              <p className="font-mono text-[11px] text-muted-foreground">
+              <p className="font-mono text-xs text-muted-foreground">
                 {auth.user?.email || "No email"} · {auth.user?.roleLabel || auth.mode}
               </p>
             </div>
@@ -288,11 +288,12 @@ export function SettingsWorkspace() {
         <Card>
           <CardHeader>
             <div className="flex items-center gap-2">
-              <Server className="size-4 text-primary" aria-hidden="true" />
+              <Server className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
               <CardTitle>Backend System &amp; Storage Info</CardTitle>
             </div>
             <CardDescription>
-              Live response from <code className="font-mono text-[11px]">GET /api/v1/system/info</code>.
+              Live response from{" "}
+              <code className="font-mono text-xs">GET /api/v1/system/info</code>
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -306,26 +307,26 @@ export function SettingsWorkspace() {
               />
             ) : systemInfoQuery.data ? (
               <div className="space-y-2 text-xs">
-                <div className="flex justify-between rounded border border-border bg-muted/30 px-3 py-2">
+                <div className="flex justify-between rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="text-muted-foreground">Application</span>
                   <span className="font-mono font-medium">
                     {systemInfoQuery.data.app_name} v{systemInfoQuery.data.version} ({systemInfoQuery.data.environment})
                   </span>
                 </div>
-                <div className="flex justify-between rounded border border-border bg-muted/30 px-3 py-2">
+                <div className="flex justify-between rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="text-muted-foreground">Python Runtime</span>
                   <span className="font-mono">{systemInfoQuery.data.python_version}</span>
                 </div>
-                <div className="flex justify-between rounded border border-border bg-muted/30 px-3 py-2">
+                <div className="flex justify-between rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="text-muted-foreground">Storage Backend</span>
                   <span className="font-mono">
                     {systemInfoQuery.data.storage.backend} · max{" "}
                     {systemInfoQuery.data.storage.max_upload_mb} MB
                   </span>
                 </div>
-                <div className="rounded border border-border bg-muted/30 px-3 py-2">
+                <div className="rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="block text-muted-foreground">Allowed Media Types</span>
-                  <span className="mt-1 block font-mono text-[11px] break-all">
+                  <span className="mt-1 block font-mono text-xs break-all">
                     {[
                       ...systemInfoQuery.data.storage.allowed_image_types,
                       ...systemInfoQuery.data.storage.allowed_video_types,
@@ -341,7 +342,7 @@ export function SettingsWorkspace() {
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Database className="size-4 text-primary" aria-hidden="true" />
+                <Database className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
                 <CardTitle>Database &amp; Extensions Health</CardTitle>
               </div>
               {dbHealthQuery.data && (
@@ -349,7 +350,8 @@ export function SettingsWorkspace() {
               )}
             </div>
             <CardDescription>
-              Live probe from <code className="font-mono text-[11px]">GET /api/v1/health/database</code>.
+              Live probe from{" "}
+              <code className="font-mono text-xs">GET /api/v1/health/database</code>
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -363,14 +365,14 @@ export function SettingsWorkspace() {
               />
             ) : dbHealthQuery.data ? (
               <div className="space-y-2 text-xs">
-                <div className="flex justify-between rounded border border-border bg-muted/30 px-3 py-2">
+                <div className="flex justify-between rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="text-muted-foreground">Dialect &amp; Reachable</span>
                   <span className="font-mono">
                     {dbHealthQuery.data.dialect} ·{" "}
                     {dbHealthQuery.data.reachable ? "reachable" : "unreachable"}
                   </span>
                 </div>
-                <div className="flex justify-between rounded border border-border bg-muted/30 px-3 py-2">
+                <div className="flex justify-between rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="text-muted-foreground">Query Latency</span>
                   <span className="font-mono tabular-nums">
                     {dbHealthQuery.data.latency_ms !== null
@@ -378,14 +380,14 @@ export function SettingsWorkspace() {
                       : "N/A"}
                   </span>
                 </div>
-                <div className="flex justify-between rounded border border-border bg-muted/30 px-3 py-2">
+                <div className="flex justify-between rounded border border-border bg-raised/50 px-3 py-2">
                   <span className="text-muted-foreground">PostGIS / pgvector</span>
                   <span className="font-mono">
                     postgis: {String(dbHealthQuery.data.extensions.postgis ?? "n/a")} · pgvector:{" "}
                     {String(dbHealthQuery.data.extensions.pgvector ?? "n/a")}
                   </span>
                 </div>
-                <div className="rounded border border-border bg-muted/30 px-3 py-2 text-muted-foreground">
+                <div className="rounded border border-border bg-raised/50 px-3 py-2 text-muted-foreground">
                   {dbHealthQuery.data.message}
                 </div>
               </div>
@@ -398,11 +400,12 @@ export function SettingsWorkspace() {
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Cpu className="size-4 text-primary" aria-hidden="true" />
+            <Cpu className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
             <CardTitle>AI, CV Services &amp; Agent Readiness</CardTitle>
           </div>
           <CardDescription>
-            Live capability matrix from <code className="font-mono text-[11px]">GET /api/v1/ai/status</code>. Unintegrated CV models are explicitly marked rather than simulated.
+            Live capability matrix from{" "}
+            <code className="font-mono text-xs">GET /api/v1/ai/status</code>. Unintegrated CV models are explicitly marked rather than simulated.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -417,7 +420,7 @@ export function SettingsWorkspace() {
           ) : aiStatusQuery.data ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
-                <div className="rounded-md border border-border p-3">
+                <div className="rounded-md border border-border bg-raised/40 p-3">
                   <div className="flex items-center justify-between">
                     <span className="font-medium">Gemini LLM</span>
                     <StatusBadge
@@ -428,11 +431,11 @@ export function SettingsWorkspace() {
                       }
                     />
                   </div>
-                  <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                  <p className="mt-1.5 font-mono text-xs text-muted-foreground">
                     {aiStatusQuery.data.gemini.model} · {aiStatusQuery.data.gemini.sdk}
                   </p>
                 </div>
-                <div className="rounded-md border border-border p-3">
+                <div className="rounded-md border border-border bg-raised/40 p-3">
                   <div className="flex items-center justify-between">
                     <span className="font-medium">RAG Pipeline</span>
                     <StatusBadge
@@ -444,16 +447,16 @@ export function SettingsWorkspace() {
                       label={aiStatusQuery.data.rag.status}
                     />
                   </div>
-                  <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                  <p className="mt-1.5 font-mono text-xs text-muted-foreground">
                     {aiStatusQuery.data.rag.vector_backend}
                   </p>
                 </div>
-                <div className="rounded-md border border-border p-3">
+                <div className="rounded-md border border-border bg-raised/40 p-3">
                   <div className="flex items-center justify-between">
                     <span className="font-medium">Logical Agents</span>
                     <StatusBadge status="ready" label={`${aiStatusQuery.data.agents.length} Ready`} />
                   </div>
-                  <p className="mt-1 font-mono text-[11px] text-muted-foreground truncate">
+                  <p className="mt-1.5 font-mono text-xs text-muted-foreground truncate">
                     {aiStatusQuery.data.agents.map((a) => a.name).join(", ")}
                   </p>
                 </div>
@@ -497,7 +500,7 @@ export function SettingsWorkspace() {
         <CardHeader>
           <CardTitle>Reference Material Presets Catalog</CardTitle>
           <CardDescription>
-            Standard densities, unit prices, and default compaction/wastage factors used by the deterministic estimator.
+            Standard densities, unit prices, and default compaction/wastage factors used by the deterministic estimator
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -538,7 +541,7 @@ export function SettingsWorkspace() {
                   <TableCell className="text-right font-mono tabular-nums">
                     {preset.defaultWastagePct}%
                   </TableCell>
-                  <TableCell className="max-w-[260px] text-xs text-muted-foreground">
+                  <TableCell className="max-w-64 text-xs text-muted-foreground">
                     {preset.notes}
                   </TableCell>
                 </TableRow>

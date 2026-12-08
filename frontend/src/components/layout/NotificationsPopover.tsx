@@ -71,7 +71,7 @@ export function NotificationsPopover() {
           aria-label="System Notifications"
           className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-card text-card-foreground shadow-lg"
         >
-          <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
             <span className="font-heading text-xs font-semibold text-foreground">
               Notifications
             </span>
@@ -79,7 +79,7 @@ export function NotificationsPopover() {
               <button
                 type="button"
                 onClick={() => dispatch(markAllNotificationsRead())}
-                className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-primary transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary transition-colors duration-150 hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Check className="size-3" aria-hidden="true" />
                 <span>Mark all read</span>
@@ -87,10 +87,10 @@ export function NotificationsPopover() {
             )}
           </div>
 
-          <div className="max-h-80 divide-y divide-border/60 overflow-y-auto">
+          <div className="max-h-80 divide-y divide-border overflow-y-auto">
             {notifications.length === 0 ? (
               <div className="px-4 py-6 text-center text-xs text-muted-foreground">
-                No notifications at this time.
+                No notifications at this time
               </div>
             ) : (
               notifications.map((item) => {
@@ -102,7 +102,7 @@ export function NotificationsPopover() {
                     : Info;
                 const iconColor =
                   item.severity === "success"
-                    ? "text-green-600 dark:text-green-400"
+                    ? "text-emerald-600 dark:text-emerald-400"
                     : item.severity === "warning"
                     ? "text-amber-600 dark:text-amber-400"
                     : "text-primary";
@@ -110,27 +110,28 @@ export function NotificationsPopover() {
                 const inner = (
                   <div
                     className={cn(
-                      "flex items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors duration-150 hover:bg-muted/50",
-                      !item.read && "bg-primary/5"
+                      "flex items-start gap-2.5 px-4 py-3 text-left transition-colors duration-150 hover:bg-raised/60",
+                      !item.read && "bg-raised/40"
                     )}
                   >
                     <SeverityIcon
                       className={cn("mt-0.5 size-4 shrink-0", iconColor)}
+                      strokeWidth={1.75}
                       aria-hidden="true"
                     />
-                    <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-xs font-medium text-foreground">
                           {item.title}
                         </span>
                         {!item.read && (
-                          <span className="size-2 shrink-0 rounded-full bg-primary" />
+                          <span className="size-2 shrink-0 rounded-full bg-accent" />
                         )}
                       </div>
-                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      <p className="text-xs leading-relaxed text-muted-foreground">
                         {item.description}
                       </p>
-                      <span className="block font-mono text-[10px] text-muted-foreground">
+                      <span className="block font-mono text-xs tabular-nums text-muted-foreground">
                         {formatDateTime(item.timestamp)}
                       </span>
                     </div>

@@ -10,6 +10,7 @@ export interface StatCardProps {
   footer?: React.ReactNode;
   sourceBadge?: React.ReactNode;
   className?: string;
+  isDemo?: boolean;
 }
 
 export function StatCard({
@@ -19,29 +20,33 @@ export function StatCard({
   footer,
   sourceBadge,
   className,
+  isDemo,
 }: StatCardProps) {
   return (
     <Card
       className={cn(
-        "p-4 transition-colors duration-150 hover:border-primary/40",
+        "p-4 transition-colors duration-150",
+        isDemo && "border-l-2 border-l-accent",
         className
       )}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground leading-4">
           {label}
         </span>
-        <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-muted text-muted-foreground">
-          <Icon className="size-4" strokeWidth={1.75} aria-hidden="true" />
-        </span>
+        <Icon
+          className="size-4 shrink-0 text-muted-foreground"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
       </div>
 
-      <div className="mt-2 font-mono text-2xl font-bold tabular-nums tracking-tight text-foreground">
+      <div className="mt-2 font-mono text-2xl font-semibold tabular-nums tracking-tight text-foreground">
         {value}
       </div>
 
       {(footer || sourceBadge) && (
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs text-muted-foreground">
           <span className="truncate">{footer}</span>
           {sourceBadge}
         </div>

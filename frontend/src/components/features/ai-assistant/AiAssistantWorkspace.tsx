@@ -173,29 +173,29 @@ export function AiAssistantWorkspace() {
     : {
         initial: { opacity: 0, y: 8 },
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.2, ease: "easeOut" as const },
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="AI Engineering Assistant"
-        description="Multi-agent Gemini workspace prepared for road inspection triage, estimation guidance, and RAG specification retrieval."
+        description="Multi-agent Gemini workspace prepared for road inspection triage, estimation guidance, and RAG retrieval"
         badge={
           <StatusBadge
             status={
               aiStatusQuery.isLoading
                 ? "pending"
                 : geminiConfigured
-                ? "ready"
-                : "unconfigured"
+                  ? "ready"
+                  : "unconfigured"
             }
             label={
               aiStatusQuery.isLoading
-                ? "Checking Gemini..."
+                ? "Checking Gemini"
                 : geminiConfigured
-                ? `Gemini Ready (${aiStatusQuery.data?.gemini.model})`
-                : "Gemini Unconfigured"
+                  ? `Gemini Ready (${aiStatusQuery.data?.gemini.model})`
+                  : "Gemini Unconfigured"
             }
           />
         }
@@ -207,7 +207,7 @@ export function AiAssistantWorkspace() {
               size="sm"
               onClick={() => void aiStatusQuery.refetch()}
             >
-              <RefreshCw className="size-3.5" aria-hidden="true" />
+              <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>Check AI Status</span>
             </Button>
             {messages.length > 0 && (
@@ -220,7 +220,7 @@ export function AiAssistantWorkspace() {
                   setChatError(null);
                 }}
               >
-                <Trash2 className="size-3.5" aria-hidden="true" />
+                <Trash2 className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
                 <span>Clear Chat</span>
               </Button>
             )}
@@ -228,163 +228,157 @@ export function AiAssistantWorkspace() {
         }
       />
 
-      <div className="mx-auto max-w-4xl space-y-4">
-        {/* AI Readiness & Unconfigured Banner */}
-        {aiStatusQuery.isLoading ? (
-          <LoadingState rows={2} />
-        ) : aiStatusQuery.isError ? (
-          <ErrorState
-            title="Unable to reach AI Status endpoint"
-            error={aiStatusQuery.error}
-            onRetry={() => void aiStatusQuery.refetch()}
-          />
-        ) : (
-          !geminiConfigured && (
-            <Alert variant="warning">
-              <AlertTriangle className="size-4" aria-hidden="true" />
-              <AlertTitle>GEMINI_API_KEY Not Configured on Backend</AlertTitle>
-              <AlertDescription className="space-y-1.5">
-                <p>
-                  The FastAPI backend honestly reports{" "}
-                  <code className="font-mono font-semibold">
-                    gemini.configured = false
-                  </code>
-                  . Submitting a prompt returns{" "}
-                  <code className="font-mono font-semibold">
-                    503 AI_NOT_CONFIGURED
-                  </code>{" "}
-                  without fabricating responses.
-                </p>
-                <p>
-                  To enable live Gemini responses, set{" "}
-                  <code className="font-mono">GEMINI_API_KEY</code> in{" "}
-                  <code className="font-mono">backend/.env</code> and restart
-                  Uvicorn.{" "}
-                  <Link href="/settings" className="font-medium underline">
-                    View AI diagnostics
-                  </Link>
-                  .
-                </p>
-              </AlertDescription>
-            </Alert>
-          )
-        )}
+      {aiStatusQuery.isLoading ? (
+        <LoadingState rows={2} />
+      ) : aiStatusQuery.isError ? (
+        <ErrorState
+          title="Unable to reach AI Status endpoint"
+          error={aiStatusQuery.error}
+          onRetry={() => void aiStatusQuery.refetch()}
+        />
+      ) : (
+        !geminiConfigured && (
+          <Alert variant="warning">
+            <AlertTriangle className="size-4" aria-hidden="true" />
+            <AlertTitle>GEMINI_API_KEY Not Configured on Backend</AlertTitle>
+            <AlertDescription className="space-y-1.5">
+              <p>
+                The FastAPI backend honestly reports{" "}
+                <code className="font-mono font-semibold">
+                  gemini.configured = false
+                </code>
+                . Submitting a prompt returns{" "}
+                <code className="font-mono font-semibold">
+                  503 AI_NOT_CONFIGURED
+                </code>{" "}
+                without fabricating responses.
+              </p>
+              <p>
+                To enable live Gemini responses, set{" "}
+                <code className="font-mono">GEMINI_API_KEY</code> in{" "}
+                <code className="font-mono">backend/.env</code> and restart Uvicorn.{" "}
+                <Link href="/settings" className="font-medium underline">
+                  View AI diagnostics
+                </Link>
+              </p>
+            </AlertDescription>
+          </Alert>
+        )
+      )}
 
-        {/* Controls Header Card */}
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle>Agent Orchestrator &amp; Context</CardTitle>
-                <CardDescription>
-                  Select a logical agent role or leave on <code className="font-mono text-[11px]">auto</code> routing. Deterministic material math always runs in Python, never the LLM.
-                </CardDescription>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge
-                  status={
-                    aiStatusQuery.data?.rag?.embeddings_configured
-                      ? "ready"
-                      : "unconfigured"
-                  }
-                  label={`RAG: ${aiStatusQuery.data?.rag?.status ?? "unconfigured"}`}
-                />
-              </div>
+      {/* 4/8 Split Agent Console */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <Card className="lg:col-span-4">
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle>Agent Orchestrator</CardTitle>
+              <StatusBadge
+                status={
+                  aiStatusQuery.data?.rag?.embeddings_configured
+                    ? "ready"
+                    : "unconfigured"
+                }
+                label={`RAG: ${aiStatusQuery.data?.rag?.status ?? "unconfigured"}`}
+              />
             </div>
+            <CardDescription>
+              Select a logical agent role or leave on{" "}
+              <code className="font-mono text-xs">auto</code> routing. Deterministic material math always runs in Python.
+            </CardDescription>
           </CardHeader>
 
-          <CardContent>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="space-y-1">
-                <Label htmlFor="ai-agent-role">Agent Role</Label>
-                <Select
-                  value={agentRole}
-                  onValueChange={(v) => setAgentRole(v as AgentRole)}
-                >
-                  <SelectTrigger id="ai-agent-role">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="auto">Auto Orchestrator</SelectItem>
-                    <SelectItem value="road_inspection">
-                      Road Inspection Agent
-                    </SelectItem>
-                    <SelectItem value="measurement_estimation">
-                      Measurement &amp; Estimation Agent
-                    </SelectItem>
-                    <SelectItem value="report_knowledge">
-                      Report &amp; Knowledge Agent
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="ai-inspection-ctx">
-                  Inspection Context (Optional)
-                </Label>
-                <Select value={inspectionId} onValueChange={setInspectionId}>
-                  <SelectTrigger id="ai-inspection-ctx">
-                    <SelectValue placeholder="No inspection attached" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">No specific inspection</SelectItem>
-                    {(inspectionsQuery.data?.items ?? []).map((insp) => (
-                      <SelectItem key={insp.id} value={insp.id}>
-                        {insp.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="flex items-end">
-                <label className="flex h-9 w-full cursor-pointer items-center justify-between rounded-md border border-input bg-card px-3 text-xs font-medium text-foreground">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Database className="size-3.5 text-primary" aria-hidden="true" />
-                    <span>Use RAG Retrieval</span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={useRag}
-                    onChange={(e) => setUseRag(e.target.checked)}
-                    className="size-4 rounded border-input accent-primary"
-                  />
-                </label>
-              </div>
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="ai-agent-role">Agent Role</Label>
+              <Select
+                value={agentRole}
+                onValueChange={(v) => setAgentRole(v as AgentRole)}
+              >
+                <SelectTrigger id="ai-agent-role">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Auto Orchestrator</SelectItem>
+                  <SelectItem value="road_inspection">
+                    Road Inspection Agent
+                  </SelectItem>
+                  <SelectItem value="measurement_estimation">
+                    Measurement &amp; Estimation Agent
+                  </SelectItem>
+                  <SelectItem value="report_knowledge">
+                    Report &amp; Knowledge Agent
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
-            {/* Quick Prompt Chips */}
-            <div className="mt-3 flex flex-wrap gap-2">
-              {QUICK_PROMPTS.map((chip) => (
-                <Button
-                  key={chip.label}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void submitPrompt(chip.prompt, chip.role)}
-                  disabled={chatMutation.isPending}
-                >
-                  <Cpu className="size-3.5" aria-hidden="true" />
-                  <span>{chip.label}</span>
-                </Button>
-              ))}
+            <div className="space-y-1.5">
+              <Label htmlFor="ai-inspection-ctx">
+                Inspection Context (Optional)
+              </Label>
+              <Select value={inspectionId} onValueChange={setInspectionId}>
+                <SelectTrigger id="ai-inspection-ctx">
+                  <SelectValue placeholder="No inspection attached" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No specific inspection</SelectItem>
+                  {(inspectionsQuery.data?.items ?? []).map((insp) => (
+                    <SelectItem key={insp.id} value={insp.id}>
+                      {insp.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <label className="flex h-10 w-full cursor-pointer items-center justify-between rounded-md border border-input bg-raised/50 px-3 text-xs font-medium text-foreground">
+              <span className="inline-flex items-center gap-2">
+                <Database className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>Use RAG Retrieval</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={useRag}
+                onChange={(e) => setUseRag(e.target.checked)}
+                className="size-4 rounded border-input accent-primary"
+              />
+            </label>
+
+            <div className="border-t border-border pt-4 space-y-2">
+              <span className="block text-xs font-medium text-muted-foreground">
+                Engineering Quick Prompts
+              </span>
+              <div className="flex flex-col gap-2">
+                {QUICK_PROMPTS.map((chip) => (
+                  <Button
+                    key={chip.label}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="justify-start text-left h-auto py-2"
+                    onClick={() => void submitPrompt(chip.prompt, chip.role)}
+                    disabled={chatMutation.isPending}
+                  >
+                    <Cpu className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{chip.label}</span>
+                  </Button>
+                ))}
+              </div>
             </div>
           </CardContent>
         </Card>
 
-        {/* Chat Transcript */}
-        <Card>
-          <CardContent className="p-4 sm:p-5 space-y-4">
+        <Card className="lg:col-span-8 flex flex-col">
+          <CardContent className="flex flex-1 flex-col justify-between p-4 sm:p-5 space-y-4">
             <div
-              className="min-h-[300px] max-h-[480px] overflow-y-auto space-y-3 pr-1"
+              className="min-h-80 max-h-[520px] flex-1 overflow-y-auto space-y-3 pr-1"
               aria-live="polite"
             >
               {messages.length === 0 ? (
                 <EmptyState
                   icon={Bot}
                   title="Start an Engineering Conversation"
-                  description="Ask about inspection triage, repair specifications, or material estimation allowances. Quick prompt buttons above submit real requests to POST /api/v1/chat."
+                  description="Ask about inspection triage, repair specifications, or material estimation allowances. Prompts call POST /api/v1/chat."
                 />
               ) : (
                 messages.map((msg) => (
@@ -393,23 +387,25 @@ export function AiAssistantWorkspace() {
                     className={cn(
                       "rounded-lg border p-3.5 text-sm",
                       msg.role === "user"
-                        ? "ml-6 sm:ml-12 border-primary/30 bg-primary/5"
+                        ? "ml-6 sm:ml-12 border-border border-l-2 border-l-accent bg-raised/60"
                         : "mr-6 sm:mr-12 border-border bg-card"
                     )}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-border/50">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
                       <span className="inline-flex items-center gap-1.5 font-heading text-xs font-semibold text-foreground">
                         {msg.role === "user" ? (
-                          <User className="size-3.5 text-primary" aria-hidden="true" />
+                          <User className="size-3.5 text-muted-foreground" aria-hidden="true" />
                         ) : (
                           <Bot className="size-3.5 text-primary" aria-hidden="true" />
                         )}
-                        <span>{msg.role === "user" ? "Engineer" : msg.agentUsed || "RoadSight AI"}</span>
+                        <span>
+                          {msg.role === "user" ? "Engineer" : msg.agentUsed || "RoadSight AI"}
+                        </span>
                       </span>
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         {msg.model && (
-                          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                          <code className="rounded bg-raised px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                             {msg.model}
                           </code>
                         )}
@@ -419,25 +415,25 @@ export function AiAssistantWorkspace() {
                               msg.ragStatus === "ready"
                                 ? "ready"
                                 : msg.ragStatus === "unconfigured"
-                                ? "unconfigured"
-                                : "disabled"
+                                  ? "unconfigured"
+                                  : "disabled"
                             }
                             label={`RAG: ${msg.ragStatus}`}
                             showIcon={false}
                           />
                         )}
-                        <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
                           {formatDateTime(msg.timestamp)}
                         </span>
                       </div>
                     </div>
 
-                    <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">
+                    <p className="mt-2.5 whitespace-pre-wrap text-sm leading-6 text-foreground">
                       {msg.content}
                     </p>
 
                     {msg.warnings && msg.warnings.length > 0 && (
-                      <div className="mt-2.5 rounded border border-amber-300 bg-amber-50/70 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                      <div className="mt-2.5 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                         {msg.warnings.map((w, idx) => (
                           <p key={idx}>{w}</p>
                         ))}
@@ -445,14 +441,14 @@ export function AiAssistantWorkspace() {
                     )}
 
                     {msg.citations && msg.citations.length > 0 && (
-                      <div className="mt-2.5 space-y-1 border-t border-border/60 pt-2 text-xs">
-                        <span className="font-heading text-[11px] font-semibold text-muted-foreground">
+                      <div className="mt-2.5 space-y-1 border-t border-border pt-2 text-xs">
+                        <span className="font-heading text-xs font-semibold text-muted-foreground">
                           RAG Citations
                         </span>
                         {msg.citations.map((cit, idx) => (
                           <div
                             key={idx}
-                            className="rounded bg-muted/50 px-2 py-1 font-mono text-[11px]"
+                            className="rounded bg-raised px-2 py-1 font-mono text-xs"
                           >
                             {cit.title || cit.document_id} (chunk {cit.chunk_index ?? 0})
                           </div>
@@ -464,7 +460,7 @@ export function AiAssistantWorkspace() {
               )}
 
               {chatMutation.isPending && (
-                <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2 rounded-lg border border-border bg-raised/50 px-3.5 py-2.5 text-xs text-muted-foreground">
                   <Loader2
                     className={cn(
                       "size-4 text-primary",
@@ -472,7 +468,7 @@ export function AiAssistantWorkspace() {
                     )}
                     aria-hidden="true"
                   />
-                  <span>Generating response...</span>
+                  <span>Generating response</span>
                 </div>
               )}
 
@@ -498,8 +494,10 @@ export function AiAssistantWorkspace() {
               />
             )}
 
-            {/* Prompt Composer */}
-            <form onSubmit={handleFormSubmit} className="space-y-2.5 border-t border-border pt-3">
+            <form
+              onSubmit={handleFormSubmit}
+              className="space-y-2.5 border-t border-border pt-3"
+            >
               <Label htmlFor="ai-prompt-input" className="sr-only">
                 Engineering prompt
               </Label>
@@ -514,12 +512,11 @@ export function AiAssistantWorkspace() {
                     void submitPrompt(input);
                   }
                 }}
-                placeholder="Ask RoadSight AI about inspection triage, pavement specifications, or repair estimation methodology... (Ctrl+Enter to send)"
+                placeholder="Ask RoadSight AI about inspection triage, pavement specifications, or repair estimation (Ctrl+Enter to send)"
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-muted-foreground">
-                  Calls <code className="font-mono">POST /api/v1/chat</code> · Agent:{" "}
-                  <code className="font-mono">{agentRole}</code>
+                <span className="font-mono text-xs text-muted-foreground">
+                  POST /api/v1/chat · agent={agentRole}
                 </span>
                 <Button
                   type="submit"

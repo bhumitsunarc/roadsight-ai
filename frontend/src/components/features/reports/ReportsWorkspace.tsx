@@ -124,7 +124,7 @@ export function ReportsWorkspace() {
       ])
     );
     toast.success("Exported Excel-compatible CSV", {
-      description: `${report.id}-repair-schedule.csv downloaded.`,
+      description: `${report.id}-repair-schedule.csv downloaded`,
     });
   };
 
@@ -150,11 +150,11 @@ export function ReportsWorkspace() {
     : {
         initial: { opacity: 0, y: 8 },
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.2, ease: "easeOut" as const },
+        transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
   const renderReportDocument = (report: DemoReportRecord) => (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -164,10 +164,10 @@ export function ReportsWorkspace() {
             <StatusBadge status={report.status} />
             <StatusBadge status="demo" label="Demo / Sample Data" showIcon={false} />
           </div>
-          <h2 className="mt-1 font-heading text-lg font-semibold text-foreground">
+          <h2 className="mt-1.5 font-heading text-lg font-semibold text-foreground">
             {report.title}
           </h2>
-          <p className="text-xs text-muted-foreground">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             Corridor: {report.corridor} · Generated{" "}
             <span className="font-mono tabular-nums">
               {formatDateTime(report.generatedAt)}
@@ -176,58 +176,58 @@ export function ReportsWorkspace() {
         </div>
       </div>
 
-      {/* Totals Grid */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
-        <div className="rounded-md border border-border bg-muted/30 p-3">
-          <span className="block text-[11px] text-muted-foreground">
+      {/* Totals Strip */}
+      <div className="grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-raised/40 text-xs sm:grid-cols-4 sm:divide-y-0 sm:divide-x">
+        <div className="p-3.5">
+          <span className="block text-xs text-muted-foreground">
             Sampled Potholes
           </span>
-          <span className="mt-1 block font-mono text-lg font-bold tabular-nums text-foreground">
+          <span className="mt-1 block font-mono text-xl font-semibold tabular-nums text-foreground">
             {report.potholeCount}
           </span>
-          <span className="font-mono text-[11px] text-muted-foreground">
+          <span className="font-mono text-xs text-muted-foreground">
             {report.verifiedCount} verified
           </span>
         </div>
-        <div className="rounded-md border border-border bg-muted/30 p-3">
-          <span className="block text-[11px] text-muted-foreground">
+        <div className="p-3.5">
+          <span className="block text-xs text-muted-foreground">
             Total Volume
           </span>
-          <span className="mt-1 block font-mono text-lg font-bold tabular-nums text-foreground">
+          <span className="mt-1 block font-mono text-xl font-semibold tabular-nums text-foreground">
             {report.totalVolumeM3.toFixed(4)} m³
           </span>
         </div>
-        <div className="rounded-md border border-border bg-muted/30 p-3">
-          <span className="block text-[11px] text-muted-foreground">
+        <div className="p-3.5">
+          <span className="block text-xs text-muted-foreground">
             Recommended Mix
           </span>
-          <span className="mt-1 block font-mono text-lg font-bold tabular-nums text-foreground">
+          <span className="mt-1 block font-mono text-xl font-semibold tabular-nums text-foreground">
             {formatNumber(report.estimatedMassTonnes, 3)} t
           </span>
-          <span className="block truncate text-[11px] text-muted-foreground">
+          <span className="block truncate text-xs text-muted-foreground">
             {report.recommendedMaterial}
           </span>
         </div>
-        <div className="rounded-md border border-border bg-muted/30 p-3">
-          <span className="block text-[11px] text-muted-foreground">
+        <div className="p-3.5">
+          <span className="block text-xs text-muted-foreground">
             Estimated Cost
           </span>
-          <span className="mt-1 block font-mono text-lg font-bold tabular-nums text-foreground">
+          <span className="mt-1 block font-mono text-xl font-semibold tabular-nums text-foreground">
             {formatCurrency(report.estimatedCostUsd, currency)}
           </span>
         </div>
       </div>
 
       {/* Executive Summary */}
-      <div className="rounded-lg border border-border bg-muted/20 p-3.5 text-xs leading-relaxed text-foreground">
-        <span className="block font-heading text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <div className="rounded-lg border border-border bg-raised/30 p-4 text-xs leading-relaxed text-foreground">
+        <span className="block font-heading text-xs font-semibold text-foreground">
           Executive Engineering Summary
         </span>
-        <p className="mt-1.5">{report.summaryMarkdown}</p>
+        <p className="mt-1.5 text-muted-foreground">{report.summaryMarkdown}</p>
       </div>
 
       {/* Line Items Table */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <h3 className="font-heading text-xs font-semibold text-foreground">
           Itemized Repair Schedule ({report.lineItems.length} locations)
         </h3>
@@ -249,7 +249,7 @@ export function ReportsWorkspace() {
                 <TableCell className="font-mono text-xs font-semibold whitespace-nowrap">
                   {line.potholeId}
                 </TableCell>
-                <TableCell className="max-w-[180px] truncate">
+                <TableCell className="max-w-44 truncate">
                   {line.location}
                 </TableCell>
                 <TableCell>
@@ -280,7 +280,7 @@ export function ReportsWorkspace() {
       <div className="print:hidden space-y-6">
         <PageHeader
           title="Inspection & Repair Reports"
-          description="Corridor repair briefs, itemized pothole/material rollups, print-ready PDF views, and Excel-compatible CSV exports."
+          description="Corridor repair briefs, itemized pothole rollups, print-ready PDF views, and CSV exports"
           badge={<StatusBadge status="demo" label="Demo / Sample Data" />}
           actions={
             selectedReport && (
@@ -328,17 +328,16 @@ export function ReportsWorkspace() {
 
         <DemoDataBanner
           title="Demo / Sample Data — Report Storage Foundation"
-          description="These engineering summaries use labeled sample corridor telemetry. Client-side CSV (Excel-compatible), JSON, and print-to-PDF exports are fully operational."
+          description="These engineering summaries use labeled sample corridor telemetry. Client-side CSV (Excel-compatible), JSON, and print-to-PDF exports are operational."
         />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left 4-col Selector */}
         <Card className="print:hidden lg:col-span-4">
           <CardHeader>
             <CardTitle>Report Registry</CardTitle>
             <CardDescription>
-              Filter and select a corridor summary to preview or export.
+              Select a corridor summary to preview or export
             </CardDescription>
             <div className="mt-2 space-y-2">
               <div className="relative">
@@ -348,7 +347,7 @@ export function ReportsWorkspace() {
                 />
                 <Input
                   aria-label="Search reports"
-                  placeholder="Search report ID or title..."
+                  placeholder="Search report ID or title"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="pl-9"
@@ -384,7 +383,7 @@ export function ReportsWorkspace() {
             </div>
           </CardHeader>
 
-          <CardContent className="space-y-2.5">
+          <CardContent className="space-y-2">
             {filteredReports.length === 0 ? (
               <EmptyState
                 icon={FileText}
@@ -402,10 +401,10 @@ export function ReportsWorkspace() {
                     type="button"
                     onClick={() => setSelectedId(report.id)}
                     className={cn(
-                      "w-full rounded-lg border p-3 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "w-full rounded-md border p-3 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       active
-                        ? "border-primary bg-primary/5"
-                        : "border-border bg-card hover:bg-muted/50"
+                        ? "border-border border-l-2 border-l-accent bg-raised/60"
+                        : "border-border bg-card hover:bg-raised/40"
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -430,8 +429,7 @@ export function ReportsWorkspace() {
           </CardContent>
         </Card>
 
-        {/* Right 8-col Document Preview */}
-        <Card className="lg:col-span-8 print:col-span-12 print:border-0 print:shadow-none">
+        <Card className="lg:col-span-8 border-t-2 border-t-primary print:col-span-12 print:border-0 print:shadow-none">
           <CardContent className="p-5 sm:p-6">
             {selectedReport ? (
               renderReportDocument(selectedReport)
@@ -446,13 +444,12 @@ export function ReportsWorkspace() {
         </Card>
       </div>
 
-      {/* Print-Ready Detail Modal */}
       <Dialog open={printModalOpen} onOpenChange={setPrintModalOpen}>
         <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Print-Ready Report Preview</DialogTitle>
             <DialogDescription>
-              Formatted for clean A4/Letter PDF export via your browser print dialog.
+              Formatted for clean A4/Letter PDF export via browser print
             </DialogDescription>
           </DialogHeader>
 

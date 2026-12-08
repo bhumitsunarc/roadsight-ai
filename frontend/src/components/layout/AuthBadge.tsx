@@ -31,10 +31,10 @@ export function AuthBadge() {
             }}
           />
           <div className="hidden flex-col sm:flex">
-            <span className="max-w-[120px] truncate text-xs font-medium text-foreground leading-tight">
+            <span className="max-w-32 truncate text-xs font-medium text-foreground leading-tight">
               {auth.user?.fullName || "Signed In"}
             </span>
-            <span className="text-[10px] text-muted-foreground leading-tight">
+            <span className="text-xs text-muted-foreground leading-tight">
               {auth.user?.roleLabel || "Clerk Session"}
             </span>
           </div>
