@@ -80,7 +80,7 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <ClerkProvider>
+    <ClerkProvider afterSignOutUrl="/sign-in">
       <ClerkAuthBridge>{children}</ClerkAuthBridge>
     </ClerkProvider>
   );

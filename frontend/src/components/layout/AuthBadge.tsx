@@ -24,7 +24,6 @@ export function AuthBadge() {
       return (
         <div className="flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1">
           <UserButton
-            afterSignOutUrl="/sign-in"
             appearance={{
               elements: {
                 avatarBox: "size-7",
