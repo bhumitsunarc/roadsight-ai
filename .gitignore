@@ -30,6 +30,8 @@ build/
 !.env.example
 !backend/.env.example
 !frontend/.env.example
+.opencode/
+opencode.json
 
 # Local Storage & Dev Databases
 storage/
