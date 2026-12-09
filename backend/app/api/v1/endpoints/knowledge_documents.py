@@ -1,20 +1,31 @@
-"""Knowledge Document CRUD endpoints with vector search support."""
+"""Knowledge Document CRUD endpoints."""
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_session
-from app.models.document_chunk import DocumentChunk
 from app.models.knowledge_document import KnowledgeDocument
-from app.schemas.common import IDResponse, ListResponse
-from app.db.base import Base
+from app.schemas.common import IDResponse, ListResponse, orm_to_dict
 
 router = APIRouter(prefix="/knowledge/documents", tags=["Knowledge Documents"])
+
+
+class KnowledgeDocumentCreateRequest(BaseModel):
+    """Payload to register an engineering specification or SOP document."""
+
+    title: str = Field(..., min_length=1, max_length=255)
+    source_filename: str = Field(..., min_length=1, max_length=255)
+    mime_type: str = Field(default="text/plain", min_length=1, max_length=100)
+    storage_key: str = Field(..., min_length=1, max_length=512)
+    document_type: str = Field(default="specification", max_length=50)
+    jurisdiction: str | None = Field(default=None, max_length=120)
+    project_id: uuid.UUID | None = None
 
 
 @router.get(
@@ -29,18 +40,19 @@ def list_knowledge_documents(
 ) -> ListResponse:
     """List knowledge documents with pagination."""
     query = select(KnowledgeDocument)
-    total = db.scalar(
-        select(func.count(KnowledgeDocument.id))
-        .select_from(KnowledgeDocument)
-    ) or 0
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = db.scalars(
         query.order_by(KnowledgeDocument.created_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
 
-    items = [k.model_dump() for k in rows]
-    return ListResponse(items=items, total=int(total), page=page, page_size=page_size)
+    return ListResponse(
+        items=[orm_to_dict(k) for k in rows],
+        total=int(total),
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.post(
@@ -50,10 +62,19 @@ def list_knowledge_documents(
     summary="Create a new knowledge document record",
 )
 def create_knowledge_document(
+    payload: KnowledgeDocumentCreateRequest,
     db: Session = Depends(get_db_session),
 ) -> IDResponse:
     """Create a new knowledge document record."""
-    doc = KnowledgeDocument(title="New Knowledge Document")
+    doc = KnowledgeDocument(
+        project_id=payload.project_id,
+        title=payload.title,
+        document_type=payload.document_type,
+        source_filename=payload.source_filename,
+        mime_type=payload.mime_type,
+        storage_key=payload.storage_key,
+        jurisdiction=payload.jurisdiction,
+    )
     db.add(doc)
     db.commit()
     db.refresh(doc)

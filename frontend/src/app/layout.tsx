@@ -33,6 +33,12 @@ export const metadata: Metadata = {
   },
   description:
     "See the Damage. Measure the Impact. Plan the Repair. AI-assisted road inspection, deterministic material estimation, and municipal pavement intelligence.",
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "32x32" },
+    ],
+  },
 };
 
 export default function RootLayout({

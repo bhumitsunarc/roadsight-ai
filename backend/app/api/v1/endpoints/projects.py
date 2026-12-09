@@ -2,18 +2,31 @@
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_session
+from app.core.exceptions import BadRequestError
 from app.models.project import Project
-from app.schemas.common import IDResponse, ListResponse
-from app.db.base import Base
+from app.schemas.common import IDResponse, ListResponse, orm_to_dict
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
+
+
+class ProjectCreateRequest(BaseModel):
+    """Payload to create a road maintenance project."""
+
+    name: str = Field(default="New Project", min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=64)
+    region: str | None = Field(default=None, max_length=120)
+    jurisdiction: str | None = Field(default=None, max_length=120)
+    status: str = Field(default="active", max_length=32)
+    description: str | None = None
+    owner_id: uuid.UUID | None = None
 
 
 @router.get(
@@ -28,15 +41,19 @@ def list_projects(
 ) -> ListResponse:
     """List projects with pagination."""
     query = select(Project)
-    total = db.scalar(query.with_only_columns(func.count(Project.id))) or 0
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = db.scalars(
         query.order_by(Project.created_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
 
-    items = [p.model_dump() for p in rows]
-    return ListResponse(items=items, total=int(total), page=page, page_size=page_size)
+    return ListResponse(
+        items=[orm_to_dict(p) for p in rows],
+        total=int(total),
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.post(
@@ -46,10 +63,24 @@ def list_projects(
     summary="Create a new project record",
 )
 def create_project(
+    payload: ProjectCreateRequest = Body(default_factory=ProjectCreateRequest),
     db: Session = Depends(get_db_session),
 ) -> IDResponse:
     """Create a new project record."""
-    project = Project(name="New Project")
+    if payload.code:
+        existing = db.scalar(select(Project.id).where(Project.code == payload.code))
+        if existing is not None:
+            raise BadRequestError(f"Project with code '{payload.code}' already exists.")
+
+    project = Project(
+        owner_id=payload.owner_id,
+        name=payload.name,
+        code=payload.code,
+        region=payload.region,
+        jurisdiction=payload.jurisdiction,
+        status=payload.status,
+        description=payload.description,
+    )
     db.add(project)
     db.commit()
     db.refresh(project)
