@@ -432,7 +432,7 @@ export function EstimatesWorkspace() {
               size="sm"
               onClick={loadCriticalSample}
             >
-              Load HMA Preset
+              Load Standard HMA
             </Button>
             <Button
               type="button"

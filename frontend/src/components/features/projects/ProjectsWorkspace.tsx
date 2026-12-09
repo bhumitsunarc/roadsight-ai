@@ -94,8 +94,14 @@ export function ProjectsWorkspace() {
   const createProjectMutation = useCreateProjectMutation();
   const createRoadMutation = useCreateRoadMutation();
 
-  const projects = projectsQuery.data?.items ?? [];
-  const roads = roadsQuery.data?.items ?? [];
+  const projects = React.useMemo(
+    () => projectsQuery.data?.items ?? [],
+    [projectsQuery.data?.items]
+  );
+  const roads = React.useMemo(
+    () => roadsQuery.data?.items ?? [],
+    [roadsQuery.data?.items]
+  );
 
   const roadsByProjectId = React.useMemo(() => {
     const map = new Map<string, RoadRecord[]>();
@@ -226,7 +232,6 @@ export function ProjectsWorkspace() {
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
-        eyebrow="Infrastructure Registry"
         title="Projects & Road Corridors"
         description="Manage municipal inspection contracts, road corridors, surface types, and chainage metadata backed by PostgreSQL."
         actions={
@@ -490,25 +495,25 @@ export function ProjectsWorkspace() {
           label="Total Projects"
           value={projects.length}
           icon={FolderKanban}
-          delta={`${activeProjectsCount} active`}
+          footer={`${activeProjectsCount} active`}
         />
         <StatCard
           label="Road Corridors"
           value={roads.length}
           icon={Route}
-          delta="Registered segments"
+          footer="Registered segments"
         />
         <StatCard
           label="Tracked Network"
           value={`${totalLengthKm.toFixed(1)} km`}
           icon={MapPin}
-          delta="Sum of corridor lengths"
+          footer="Sum of corridor lengths"
         />
         <StatCard
           label="Unassigned Roads"
           value={roads.filter((r) => !r.project_id).length}
           icon={Route}
-          delta="Standalone corridors"
+          footer="Standalone corridors"
         />
       </div>
 
@@ -570,17 +575,8 @@ export function ProjectsWorkspace() {
           icon={FolderKanban}
           title="No projects or road corridors yet"
           description="Create an infrastructure inspection project or register a road corridor to organize surveys, GPS pins, and material estimates."
-          action={
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => setProjectDialogOpen(true)}
-            >
-              <Plus className="size-4" />
-              Create First Project
-            </Button>
-          }
+          actionLabel="Create First Project"
+          onAction={() => setProjectDialogOpen(true)}
         />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

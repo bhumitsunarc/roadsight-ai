@@ -153,9 +153,18 @@ export function DashboardWorkspace() {
     }
   });
 
-  const inspections = inspectionsQuery.data?.items ?? [];
-  const potholes = potholesQuery.data?.items ?? [];
-  const measurements = measurementsQuery.data?.items ?? [];
+  const inspections = React.useMemo(
+    () => inspectionsQuery.data?.items ?? [],
+    [inspectionsQuery.data?.items]
+  );
+  const potholes = React.useMemo(
+    () => potholesQuery.data?.items ?? [],
+    [potholesQuery.data?.items]
+  );
+  const measurements = React.useMemo(
+    () => measurementsQuery.data?.items ?? [],
+    [measurementsQuery.data?.items]
+  );
 
   const totalInspections = inspectionsQuery.data?.total ?? 0;
   const totalPotholes = potholesQuery.data?.total ?? 0;

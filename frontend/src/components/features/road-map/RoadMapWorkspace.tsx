@@ -3,6 +3,7 @@
 import * as React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   MapPin,
@@ -64,6 +65,7 @@ function toSeverityValue(
 }
 
 export function RoadMapWorkspace() {
+  const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
   const [search, setSearch] = React.useState("");
   const [severityFilter, setSeverityFilter] = React.useState<string>("all");
@@ -107,8 +109,8 @@ export function RoadMapWorkspace() {
         verificationStatus: insp.status,
         latitude: insp.latitude,
         longitude: insp.longitude,
-        subtitle: `${insp.inspection_type.replace(/_/g, " ")} inspection (${insp.status})`,
-        capturedAt: insp.inspected_at ?? insp.created_at,
+        subtitle: `${insp.capture_source.replace(/_/g, " ")} inspection (${insp.status})`,
+        capturedAt: insp.created_at,
         source: "inspection",
       });
     }
@@ -223,7 +225,6 @@ export function RoadMapWorkspace() {
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
-        eyebrow="Geospatial Corridor Intelligence"
         title="Road Damage GIS Map"
         description="Interactive map plotting geotagged field inspections, detected potholes, and road corridor coordinates stored in PostgreSQL."
         actions={
@@ -362,16 +363,8 @@ export function RoadMapWorkspace() {
           icon={Navigation}
           title="No geotagged coordinates in database"
           description="No inspections, potholes, or road corridors currently have latitude/longitude coordinates stored. Log a pothole, corridor, or inspection with GPS coordinates to plot pins here."
-          action={
-            <div className="flex flex-wrap gap-2">
-              <Button asChild variant="primary" size="sm">
-                <Link href="/inspections">Create Inspection with GPS</Link>
-              </Button>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/projects">Register Road Corridor</Link>
-              </Button>
-            </div>
-          }
+          actionLabel="Create Inspection with GPS"
+          onAction={() => router.push("/inspections")}
         />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

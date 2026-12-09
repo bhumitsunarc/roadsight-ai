@@ -143,7 +143,10 @@ export function ReportsWorkspace() {
   const inspectionsQuery = useInspectionsQuery({ page: 1, page_size: 50 });
   const createReportMutation = useCreateReportMutation();
 
-  const reports = reportsQuery.data?.items ?? [];
+  const reports = React.useMemo(
+    () => reportsQuery.data?.items ?? [],
+    [reportsQuery.data?.items]
+  );
 
   const projectsById = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -333,7 +336,6 @@ export function ReportsWorkspace() {
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
-        eyebrow="Engineering Deliverables"
         title="Inspection Reports"
         description="Structured road condition reports stored in PostgreSQL with CSV, JSON, and print-ready PDF exports."
         actions={
@@ -501,17 +503,8 @@ export function ReportsWorkspace() {
           icon={FileText}
           title="No reports recorded"
           description="No inspection reports exist in the database yet. Create a new engineering report to export CSV, JSON, or print-ready PDF deliverables."
-          action={
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => setCreateOpen(true)}
-            >
-              <Plus className="size-4" />
-              Create First Report
-            </Button>
-          }
+          actionLabel="Create First Report"
+          onAction={() => setCreateOpen(true)}
         />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
