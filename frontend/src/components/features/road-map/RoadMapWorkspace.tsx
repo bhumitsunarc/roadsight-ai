@@ -4,12 +4,17 @@ import * as React from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
-import { MapPin, Navigation, RefreshCw, Search } from "lucide-react";
+import {
+  MapPin,
+  Navigation,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import type { MapPointItem } from "@/components/features/road-map/LeafletMapCanvas";
-import { DemoDataBanner } from "@/components/shared/DemoDataBanner";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { EmptyState, ErrorState } from "@/components/shared/StateViews";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -26,9 +31,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useInspectionsQuery } from "@/lib/api/endpoints";
-import { DEMO_ROAD_MAP_POINTS } from "@/lib/demo-data";
+import {
+  useInspectionsQuery,
+  usePotholesQuery,
+  useRoadsQuery,
+} from "@/lib/api/endpoints";
 import { cn, formatDateTime } from "@/lib/utils";
 
 const DynamicLeafletMap = dynamic(
@@ -39,82 +46,150 @@ const DynamicLeafletMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <Skeleton className="h-[420px] md:h-[540px] w-full rounded-lg" />
+      <div className="flex h-[460px] items-center justify-center rounded-lg border border-border bg-muted/20 text-sm text-muted-foreground">
+        Loading geospatial map tiles...
+      </div>
     ),
   }
 );
 
+function toSeverityValue(
+  raw: string | null | undefined,
+  fallback: MapPointItem["severity"]
+): MapPointItem["severity"] {
+  if (raw === "critical" || raw === "high" || raw === "medium" || raw === "low") {
+    return raw;
+  }
+  return fallback;
+}
+
 export function RoadMapWorkspace() {
   const shouldReduceMotion = useReducedMotion();
-  const inspectionsQuery = useInspectionsQuery({ page: 1, page_size: 50 });
-
   const [search, setSearch] = React.useState("");
-  const [severityFilter, setSeverityFilter] = React.useState("all");
-  const [sourceFilter, setSourceFilter] = React.useState("all");
-  const [selectedId, setSelectedId] = React.useState<string | null>(
-    DEMO_ROAD_MAP_POINTS[0]?.id ?? null
-  );
+  const [severityFilter, setSeverityFilter] = React.useState<string>("all");
+  const [sourceFilter, setSourceFilter] = React.useState<string>("all");
+  const [roadFilter, setRoadFilter] = React.useState<string>("all");
+  const [dateFrom, setDateFrom] = React.useState<string>("");
+  const [selectedId, setSelectedId] = React.useState<string>("");
 
-  const mergedPoints = React.useMemo<MapPointItem[]>(() => {
-    const demoPoints: MapPointItem[] = DEMO_ROAD_MAP_POINTS.map((p) => ({
-      id: p.id,
-      label: p.label,
-      roadName: p.roadName,
-      roadCode: p.roadCode,
-      severity: p.severity,
-      verificationStatus: p.verificationStatus,
-      latitude: p.latitude,
-      longitude: p.longitude,
-      subtitle: `Est. volume ${p.estimatedVolumeM3.toFixed(4)} m³`,
-      capturedAt: p.capturedAt,
-      source: "demo",
-    }));
+  const inspectionsQuery = useInspectionsQuery({ page: 1, page_size: 100 });
+  const potholesQuery = usePotholesQuery({ page: 1, page_size: 100 });
+  const roadsQuery = useRoadsQuery(1, 100);
 
-    const liveItems = inspectionsQuery.data?.items ?? [];
-    const livePoints: MapPointItem[] = liveItems
-      .filter(
-        (item) =>
-          typeof item.latitude === "number" &&
-          typeof item.longitude === "number"
-      )
-      .map((item) => ({
-        id: item.id,
-        label: item.title,
-        roadName: item.road_name_snapshot || item.title,
-        roadCode: item.capture_source.toUpperCase(),
-        severity: "live",
-        verificationStatus: item.status,
-        latitude: item.latitude as number,
-        longitude: item.longitude as number,
-        subtitle: `Live inspection (${item.image_count} media)`,
-        capturedAt: item.captured_at || item.created_at,
-        source: "live",
-      }));
+  const roadsById = React.useMemo(() => {
+    const map = new Map<string, { name: string; code: string }>();
+    for (const r of roadsQuery.data?.items ?? []) {
+      map.set(r.id, { name: r.name, code: r.road_code ?? r.id.slice(0, 8) });
+    }
+    return map;
+  }, [roadsQuery.data]);
 
-    return [...livePoints, ...demoPoints];
+  const inspectionsById = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const insp of inspectionsQuery.data?.items ?? []) {
+      map.set(insp.id, insp.road_name_snapshot || insp.title);
+    }
+    return map;
   }, [inspectionsQuery.data]);
+
+  const allPoints: MapPointItem[] = React.useMemo(() => {
+    const pts: MapPointItem[] = [];
+
+    for (const insp of inspectionsQuery.data?.items ?? []) {
+      if (insp.latitude == null || insp.longitude == null) continue;
+      const roadInfo = insp.road_id ? roadsById.get(insp.road_id) : undefined;
+      pts.push({
+        id: `insp-${insp.id}`,
+        label: insp.title,
+        roadName: insp.road_name_snapshot || roadInfo?.name || insp.title,
+        roadCode: roadInfo?.code ?? insp.id.slice(0, 8),
+        severity: "live",
+        verificationStatus: insp.status,
+        latitude: insp.latitude,
+        longitude: insp.longitude,
+        subtitle: `${insp.inspection_type.replace(/_/g, " ")} inspection (${insp.status})`,
+        capturedAt: insp.inspected_at ?? insp.created_at,
+        source: "inspection",
+      });
+    }
+
+    for (const ph of potholesQuery.data?.items ?? []) {
+      if (ph.latitude == null || ph.longitude == null) continue;
+      const roadInfo = ph.road_id ? roadsById.get(ph.road_id) : undefined;
+      const inspRoadName = inspectionsById.get(ph.inspection_id);
+      pts.push({
+        id: `ph-${ph.id}`,
+        label: ph.label,
+        roadName: roadInfo?.name || inspRoadName || ph.label,
+        roadCode: roadInfo?.code ?? ph.id.slice(0, 8),
+        severity: toSeverityValue(ph.severity, "medium"),
+        verificationStatus: ph.repair_status,
+        latitude: ph.latitude,
+        longitude: ph.longitude,
+        subtitle: `Defect: ${ph.label} · Repair: ${ph.repair_status}`,
+        capturedAt: ph.created_at,
+        source: "pothole",
+      });
+    }
+
+    for (const road of roadsQuery.data?.items ?? []) {
+      if (road.start_lat == null || road.start_lng == null) continue;
+      pts.push({
+        id: `road-${road.id}`,
+        label: road.name,
+        roadName: road.name,
+        roadCode: road.road_code ?? road.id.slice(0, 8),
+        severity: "low",
+        verificationStatus: road.surface_type,
+        latitude: road.start_lat,
+        longitude: road.start_lng,
+        subtitle: `Corridor start · ${road.surface_type}${
+          road.length_km != null ? ` (${road.length_km} km)` : ""
+        }`,
+        capturedAt: road.created_at,
+        source: "road",
+      });
+    }
+
+    return pts;
+  }, [inspectionsQuery.data, potholesQuery.data, roadsQuery.data, roadsById, inspectionsById]);
+
+  const uniqueRoadNames = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const pt of allPoints) {
+      if (pt.roadName) set.add(pt.roadName);
+    }
+    return Array.from(set).sort();
+  }, [allPoints]);
 
   const filteredPoints = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return mergedPoints.filter((pt) => {
+    return allPoints.filter((pt) => {
       if (severityFilter !== "all" && pt.severity !== severityFilter) {
         return false;
       }
       if (sourceFilter !== "all" && pt.source !== sourceFilter) {
         return false;
       }
+      if (roadFilter !== "all" && pt.roadName !== roadFilter) {
+        return false;
+      }
+      if (dateFrom) {
+        const ptDate = pt.capturedAt.slice(0, 10);
+        if (ptDate < dateFrom) return false;
+      }
       if (
         q &&
-        !pt.id.toLowerCase().includes(q) &&
         !pt.roadName.toLowerCase().includes(q) &&
         !pt.roadCode.toLowerCase().includes(q) &&
-        !pt.label.toLowerCase().includes(q)
+        !pt.subtitle.toLowerCase().includes(q) &&
+        !pt.id.toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [mergedPoints, search, severityFilter, sourceFilter]);
+  }, [allPoints, severityFilter, sourceFilter, roadFilter, dateFrom, search]);
 
   const selectedPoint = React.useMemo(() => {
     return (
@@ -128,6 +203,8 @@ export function RoadMapWorkspace() {
     setSearch("");
     setSeverityFilter("all");
     setSourceFilter("all");
+    setRoadFilter("all");
+    setDateFrom("");
   };
 
   const motionProps = shouldReduceMotion
@@ -138,58 +215,85 @@ export function RoadMapWorkspace() {
         transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
+  const isLoading =
+    inspectionsQuery.isLoading || potholesQuery.isLoading || roadsQuery.isLoading;
+  const hasError =
+    inspectionsQuery.isError || potholesQuery.isError || roadsQuery.isError;
+
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
-        title="Road Defect & Corridor Map"
-        description="Geospatial explorer combining labeled sample pothole coordinates with live GPS-tagged inspections"
-        badge={<StatusBadge status="demo" label="Demo + Live GPS Overlay" />}
+        eyebrow="Geospatial Corridor Intelligence"
+        title="Road Damage GIS Map"
+        description="Interactive map plotting geotagged field inspections, detected potholes, and road corridor coordinates stored in PostgreSQL."
         actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void inspectionsQuery.refetch()}
-          >
-            <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-            <span>Sync Live Coordinates</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void inspectionsQuery.refetch();
+                void potholesQuery.refetch();
+                void roadsQuery.refetch();
+              }}
+              disabled={
+                inspectionsQuery.isFetching ||
+                potholesQuery.isFetching ||
+                roadsQuery.isFetching
+              }
+            >
+              <RefreshCw
+                className={cn(
+                  "size-4",
+                  (inspectionsQuery.isFetching ||
+                    potholesQuery.isFetching ||
+                    roadsQuery.isFetching) &&
+                    "animate-spin"
+                )}
+              />
+              Refresh GPS Data
+            </Button>
+            <Button asChild variant="primary" size="sm">
+              <Link href="/inspections">
+                <MapPin className="size-4" />
+                Log Geotagged Inspection
+              </Link>
+            </Button>
+          </div>
         }
       />
 
-      <DemoDataBanner
-        title="Demo / Sample Data + Live Inspection Coordinates"
-        description="Sample markers illustrate severity color-coding across arterial corridors. Live inspections created with latitude/longitude in Inspections overlay automatically."
-        actionHref="/inspections"
-        actionLabel="Add GPS Inspection"
-      />
-
-      {inspectionsQuery.isError && (
-        <ErrorState
-          title="Live GPS inspections unavailable (showing sample markers)"
-          error={inspectionsQuery.error}
-          onRetry={() => void inspectionsQuery.refetch()}
-        />
-      )}
-
-      {/* Filter Bar */}
+      {/* Filters */}
       <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-card p-3 md:grid-cols-12">
-        <div className="relative md:col-span-5">
-          <Search
-            className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
-            aria-hidden="true"
-          />
+        <div className="relative md:col-span-3">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            aria-label="Filter map markers by road or ID"
-            placeholder="Filter by corridor, road code, or ID"
+            aria-label="Search corridor, road code, or coordinates"
+            placeholder="Search corridor or defect..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
           />
         </div>
 
-        <div className="md:col-span-3">
+        <div className="md:col-span-2">
+          <Select value={sourceFilter} onValueChange={setSourceFilter}>
+            <SelectTrigger aria-label="Filter by record type">
+              <SelectValue placeholder="All Records" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Records</SelectItem>
+              <SelectItem value="inspection">Inspections</SelectItem>
+              <SelectItem value="pothole">Potholes</SelectItem>
+              <SelectItem value="road">Road Corridors</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="md:col-span-2">
           <Select value={severityFilter} onValueChange={setSeverityFilter}>
-            <SelectTrigger aria-label="Filter map by severity">
+            <SelectTrigger aria-label="Filter by severity">
               <SelectValue placeholder="All Severities" />
             </SelectTrigger>
             <SelectContent>
@@ -198,22 +302,34 @@ export function RoadMapWorkspace() {
               <SelectItem value="high">High</SelectItem>
               <SelectItem value="medium">Medium</SelectItem>
               <SelectItem value="low">Low</SelectItem>
-              <SelectItem value="live">Live Inspections</SelectItem>
+              <SelectItem value="live">Inspection Pin</SelectItem>
             </SelectContent>
           </Select>
         </div>
 
-        <div className="md:col-span-3">
-          <Select value={sourceFilter} onValueChange={setSourceFilter}>
-            <SelectTrigger aria-label="Filter map by source">
-              <SelectValue placeholder="All Sources" />
+        <div className="md:col-span-2">
+          <Select value={roadFilter} onValueChange={setRoadFilter}>
+            <SelectTrigger aria-label="Filter by road">
+              <SelectValue placeholder="All Corridors" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Sources (Demo + Live)</SelectItem>
-              <SelectItem value="demo">Demo / Sample Only</SelectItem>
-              <SelectItem value="live">Live DB Only</SelectItem>
+              <SelectItem value="all">All Corridors</SelectItem>
+              {uniqueRoadNames.map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
+        </div>
+
+        <div className="md:col-span-2">
+          <Input
+            type="date"
+            aria-label="Captured after date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+          />
         </div>
 
         <div className="md:col-span-1">
@@ -229,125 +345,95 @@ export function RoadMapWorkspace() {
         </div>
       </div>
 
-      {/* 8/4 Spatial Viewport + Coordinate Rail */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-8 space-y-2.5">
-          {filteredPoints.length === 0 ? (
-            <EmptyState
-              icon={MapPin}
-              title="No coordinates match filters"
-              description="Reset your map filters or create a GPS-tagged inspection to plot pins."
-              actionLabel="Reset Map Filters"
-              onAction={resetFilters}
-            />
-          ) : (
-            <DynamicLeafletMap
-              points={filteredPoints}
-              selectedId={selectedPoint?.id ?? null}
-              onSelectPoint={(id) => setSelectedId(id)}
-            />
-          )}
-
-          <div className="flex flex-wrap items-center gap-4 rounded-md border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground">
-            <span className="font-heading font-semibold text-foreground">
-              Pin Legend
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#B91C1C]" />
-              Critical
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#C2410C]" />
-              High
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#B45309]" />
-              Medium
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#15803D]" />
-              Low
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-[#1B3B6F]" />
-              Live DB Inspection
-            </span>
-          </div>
-        </div>
-
-        <div className="lg:col-span-4 space-y-4">
-          {selectedPoint && (
-            <Card className="border-l-2 border-l-accent">
-              <CardHeader>
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="text-sm">{selectedPoint.roadName}</CardTitle>
-                  <StatusBadge
-                    status={
-                      selectedPoint.source === "live"
-                        ? "ready"
-                        : selectedPoint.severity
-                    }
-                    label={
-                      selectedPoint.source === "live"
-                        ? "Live DB"
-                        : selectedPoint.severity
-                    }
-                  />
-                </div>
-                <CardDescription className="font-mono text-xs">
-                  {selectedPoint.id} · {selectedPoint.roadCode}
+      {isLoading ? (
+        <LoadingState rows={5} />
+      ) : hasError ? (
+        <ErrorState
+          title="Unable to load geospatial coordinates"
+          error={inspectionsQuery.error ?? potholesQuery.error ?? roadsQuery.error}
+          onRetry={() => {
+            void inspectionsQuery.refetch();
+            void potholesQuery.refetch();
+            void roadsQuery.refetch();
+          }}
+        />
+      ) : allPoints.length === 0 ? (
+        <EmptyState
+          icon={Navigation}
+          title="No geotagged coordinates in database"
+          description="No inspections, potholes, or road corridors currently have latitude/longitude coordinates stored. Log a pothole, corridor, or inspection with GPS coordinates to plot pins here."
+          action={
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="primary" size="sm">
+                <Link href="/inspections">Create Inspection with GPS</Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/projects">Register Road Corridor</Link>
+              </Button>
+            </div>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Interactive Map Canvas */}
+          <Card className="lg:col-span-8">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-border pb-4">
+              <div>
+                <CardTitle>Interactive Corridor Map</CardTitle>
+                <CardDescription>
+                  Showing {filteredPoints.length} of {allPoints.length} geotagged records
                 </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2 text-xs">
-                <div className="flex items-center justify-between rounded border border-border bg-raised/50 px-3 py-2">
-                  <span className="text-muted-foreground">Coordinates</span>
-                  <span className="font-mono tabular-nums font-medium text-foreground">
-                    {selectedPoint.latitude.toFixed(4)},{" "}
-                    {selectedPoint.longitude.toFixed(4)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between rounded border border-border bg-raised/50 px-3 py-2">
-                  <span className="text-muted-foreground">Telemetry</span>
-                  <span className="font-mono text-foreground">
-                    {selectedPoint.subtitle}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between rounded border border-border bg-raised/50 px-3 py-2">
-                  <span className="text-muted-foreground">Timestamp</span>
-                  <span className="font-mono tabular-nums text-foreground">
-                    {formatDateTime(selectedPoint.capturedAt)}
-                  </span>
-                </div>
-                <div className="pt-2">
-                  <Button variant="outline" size="sm" className="w-full" asChild>
-                    <Link
-                      href={
-                        selectedPoint.source === "live"
-                          ? `/inspections?id=${selectedPoint.id}`
-                          : "/potholes"
-                      }
-                    >
-                      <Navigation className="size-3.5" aria-hidden="true" />
-                      <span>
-                        {selectedPoint.source === "live"
-                          ? "Open Inspection Details"
-                          : "Open Pothole Inspector"}
-                      </span>
-                    </Link>
+              </div>
+              <div className="hidden items-center gap-3 text-xs text-muted-foreground sm:flex">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-full bg-[#B91C1C]" /> Critical
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-full bg-[#C2410C]" /> High
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-full bg-[#B45309]" /> Medium
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-full bg-[#1B3B6F]" /> Inspection
+                </span>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4">
+              {filteredPoints.length === 0 ? (
+                <div className="flex h-[420px] flex-col items-center justify-center rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                  <p>No GPS markers match the active filter combination.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={resetFilters}
+                  >
+                    Clear Map Filters
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
-          )}
+              ) : (
+                <div className="overflow-hidden rounded-lg border border-border">
+                  <DynamicLeafletMap
+                    points={filteredPoints}
+                    selectedId={selectedPoint?.id ?? ""}
+                    onSelectPoint={setSelectedId}
+                  />
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Coordinate Index ({filteredPoints.length})</CardTitle>
+          {/* GPS Coordinate Inspector List */}
+          <Card className="lg:col-span-4">
+            <CardHeader className="border-b border-border pb-4">
+              <CardTitle>Geotagged Records ({filteredPoints.length})</CardTitle>
               <CardDescription>
-                Select any coordinate row to focus the map marker
+                Select any coordinate row to focus its map marker
               </CardDescription>
             </CardHeader>
-            <CardContent className="max-h-80 space-y-2 overflow-y-auto pr-2">
+            <CardContent className="max-h-[480px] space-y-2 overflow-y-auto pt-4">
               {filteredPoints.map((pt) => {
                 const active = selectedPoint?.id === pt.id;
                 return (
@@ -356,27 +442,29 @@ export function RoadMapWorkspace() {
                     type="button"
                     onClick={() => setSelectedId(pt.id)}
                     className={cn(
-                      "w-full rounded-md border px-3 py-2.5 text-left text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "w-full rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       active
-                        ? "border-border border-l-2 border-l-accent bg-raised/60"
-                        : "border-border bg-card hover:bg-raised/40"
+                        ? "border-primary bg-primary/5"
+                        : "border-border bg-card hover:bg-muted/40"
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-medium text-foreground">
-                        {pt.roadName}
-                      </span>
-                      <StatusBadge
-                        status={pt.source === "live" ? "ready" : pt.severity}
-                        label={pt.source === "live" ? "Live" : pt.severity}
-                        showIcon={false}
-                      />
+                      <Badge variant="outline" className="text-[10px] uppercase">
+                        {pt.source}
+                      </Badge>
+                      <StatusBadge status={pt.severity === "live" ? pt.verificationStatus : pt.severity} />
                     </div>
-                    <div className="mt-1 flex items-center justify-between font-mono text-xs tabular-nums text-muted-foreground">
-                      <span>{pt.id}</span>
+                    <div className="mt-1.5 text-sm font-semibold text-foreground">
+                      {pt.roadName}
+                    </div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">
+                      {pt.subtitle}
+                    </div>
+                    <div className="mt-2 flex items-center justify-between font-mono text-[11px] tabular-nums text-muted-foreground">
                       <span>
-                        {pt.latitude.toFixed(4)}, {pt.longitude.toFixed(4)}
+                        {pt.latitude.toFixed(5)}, {pt.longitude.toFixed(5)}
                       </span>
+                      <span>{formatDateTime(pt.capturedAt)}</span>
                     </div>
                   </button>
                 );
@@ -384,7 +472,7 @@ export function RoadMapWorkspace() {
             </CardContent>
           </Card>
         </div>
-      </div>
+      )}
     </motion.div>
   );
 }

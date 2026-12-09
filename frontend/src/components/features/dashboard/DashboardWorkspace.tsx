@@ -14,7 +14,7 @@ import {
   CheckCircle2,
   Cpu,
   Database,
-  DollarSign,
+  FileText,
   Plus,
   RefreshCw,
   Scale,
@@ -34,7 +34,6 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 import { z } from "zod";
-import { DemoDataBanner } from "@/components/shared/DemoDataBanner";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { StatCard } from "@/components/shared/StatCard";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
@@ -81,14 +80,12 @@ import {
   useDatabaseHealthQuery,
   useHealthQuery,
   useInspectionsQuery,
+  useMeasurementsQuery,
+  usePotholesQuery,
+  useReportsQuery,
 } from "@/lib/api/endpoints";
 import type { CaptureSource } from "@/lib/api/types";
-import {
-  DEMO_MONTHLY_TRENDS,
-  DEMO_POTHOLES,
-  DEMO_SEVERITY_BREAKDOWN,
-} from "@/lib/demo-data";
-import { formatCurrency, formatDateTime, formatNumber } from "@/lib/utils";
+import { formatDateTime, formatNumber } from "@/lib/utils";
 import { useAppSelector } from "@/store";
 
 const quickInspectionSchema = z.object({
@@ -105,17 +102,21 @@ const quickInspectionSchema = z.object({
 
 type QuickInspectionValues = z.infer<typeof quickInspectionSchema>;
 
+const M3_TO_FT3 = 35.3147;
+
 export function DashboardWorkspace() {
   const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
   const unitSystem = useAppSelector((state) => state.workspace.unitSystem);
-  const currency = useAppSelector((state) => state.workspace.defaultCurrency);
   const [quickDialogOpen, setQuickDialogOpen] = React.useState(false);
 
   const healthQuery = useHealthQuery();
   const dbHealthQuery = useDatabaseHealthQuery();
   const aiStatusQuery = useAiStatusQuery();
-  const inspectionsQuery = useInspectionsQuery({ page: 1, page_size: 6 });
+  const inspectionsQuery = useInspectionsQuery({ page: 1, page_size: 100 });
+  const potholesQuery = usePotholesQuery({ page: 1, page_size: 100 });
+  const measurementsQuery = useMeasurementsQuery({ page: 1, page_size: 100 });
+  const reportsQuery = useReportsQuery(1, 100);
   const createMutation = useCreateInspectionMutation();
 
   const form = useForm<QuickInspectionValues>({
@@ -152,22 +153,62 @@ export function DashboardWorkspace() {
     }
   });
 
+  const inspections = inspectionsQuery.data?.items ?? [];
+  const potholes = potholesQuery.data?.items ?? [];
+  const measurements = measurementsQuery.data?.items ?? [];
+
   const totalInspections = inspectionsQuery.data?.total ?? 0;
-  const openDemoPotholes = DEMO_POTHOLES.filter(
-    (p) => p.repairStatus !== "repaired"
+  const totalPotholes = potholesQuery.data?.total ?? 0;
+  const openPotholes = potholes.filter(
+    (p) => p.repair_status !== "repaired"
   ).length;
-  const totalDemoTonnes = DEMO_MONTHLY_TRENDS.reduce(
-    (sum, item) => sum + item.estimatedTonnes,
+  const totalVolumeM3 = measurements.reduce(
+    (sum, item) => sum + (item.volume_m3 || 0),
     0
   );
-  const displayedMaterialMass =
+  const displayedVolume =
     unitSystem === "imperial"
-      ? `${formatNumber(totalDemoTonnes * 1.10231, 1)} US tons`
-      : `${formatNumber(totalDemoTonnes, 1)} t`;
-  const totalDemoBudgetUsd = DEMO_SEVERITY_BREAKDOWN.reduce(
-    (sum, item) => sum + item.estimatedCostUsd,
-    0
-  );
+      ? `${(totalVolumeM3 * M3_TO_FT3).toFixed(2)} ft³`
+      : `${totalVolumeM3.toFixed(3)} m³`;
+  const totalReports = reportsQuery.data?.total ?? 0;
+
+  const monthlyTrends = React.useMemo(() => {
+    const buckets = new Map<
+      string,
+      { month: string; inspections: number; potholesDetected: number }
+    >();
+    for (const item of inspections) {
+      const key = item.created_at.slice(0, 7);
+      const entry = buckets.get(key) ?? {
+        month: key,
+        inspections: 0,
+        potholesDetected: 0,
+      };
+      entry.inspections += 1;
+      buckets.set(key, entry);
+    }
+    for (const p of potholes) {
+      const key = p.created_at.slice(0, 7);
+      const entry = buckets.get(key) ?? {
+        month: key,
+        inspections: 0,
+        potholesDetected: 0,
+      };
+      entry.potholesDetected += 1;
+      buckets.set(key, entry);
+    }
+    return Array.from(buckets.values()).sort((a, b) =>
+      a.month.localeCompare(b.month)
+    );
+  }, [inspections, potholes]);
+
+  const severityBreakdown = React.useMemo(() => {
+    const tiers = ["critical", "high", "medium", "low"] as const;
+    return tiers.map((sev) => ({
+      severity: sev,
+      count: potholes.filter((p) => p.severity === sev).length,
+    }));
+  }, [potholes]);
 
   const motionProps = shouldReduceMotion
     ? { initial: false, animate: { opacity: 1 } }
@@ -182,6 +223,9 @@ export function DashboardWorkspace() {
     void dbHealthQuery.refetch();
     void aiStatusQuery.refetch();
     void inspectionsQuery.refetch();
+    void potholesQuery.refetch();
+    void measurementsQuery.refetch();
+    void reportsQuery.refetch();
     toast.info("Refreshing live telemetry");
   };
 
@@ -189,7 +233,7 @@ export function DashboardWorkspace() {
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="Operations Dashboard"
-        description="Live FastAPI telemetry, road inspection intake, and labeled sample corridor analytics"
+        description="Live FastAPI telemetry, inspection activity, and verified database rollups"
         badge={
           <StatusBadge
             status={
@@ -226,7 +270,7 @@ export function DashboardWorkspace() {
                 <DialogHeader>
                   <DialogTitle>Create Road Inspection</DialogTitle>
                   <DialogDescription>
-                    Register an inspection record in FastAPI/PostgreSQL. Attach road imagery or video on the Inspections workspace.
+                    Register an inspection record in the database. Attach road imagery or video on the Inspections workspace.
                   </DialogDescription>
                 </DialogHeader>
 
@@ -321,14 +365,7 @@ export function DashboardWorkspace() {
         }
       />
 
-      <DemoDataBanner
-        title="Live API + Sample Analytics"
-        description="Subsystem health, AI readiness, and Recent Inspections query live FastAPI endpoints. Monthly trends and aggregate pothole/tonnage metrics display labeled sample fixtures until CV detection pipelines are integrated."
-        actionHref="/inspections"
-        actionLabel="Upload Inspection Media"
-      />
-
-      {/* Top 4 KPI StatCards */}
+      {/* Top 4 Live DB KPI StatCards */}
       <section aria-label="Key Performance Metrics">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
@@ -342,7 +379,7 @@ export function DashboardWorkspace() {
             footer={
               inspectionsQuery.isError
                 ? "Backend unavailable"
-                : `${inspectionsQuery.data?.items.length ?? 0} loaded on page 1`
+                : `${inspections.length} loaded`
             }
             sourceBadge={
               <StatusBadge
@@ -353,30 +390,60 @@ export function DashboardWorkspace() {
             }
           />
           <StatCard
-            label="Open Sample Potholes"
-            value={formatNumber(openDemoPotholes, 0)}
+            label="Logged Potholes"
+            value={
+              potholesQuery.isLoading ? "—" : formatNumber(totalPotholes, 0)
+            }
             icon={AlertTriangle}
-            footer="Across 5 sampled road corridors"
-            sourceBadge={<StatusBadge status="demo" label="Sample" showIcon={false} />}
+            footer={
+              potholesQuery.isError
+                ? "Backend unavailable"
+                : `${openPotholes} open`
+            }
+            sourceBadge={
+              <StatusBadge
+                status={potholesQuery.isError ? "unreachable" : "healthy"}
+                label={potholesQuery.isError ? "API Offline" : "Live DB"}
+                showIcon={false}
+              />
+            }
           />
           <StatCard
-            label="6-Month Material Forecast"
-            value={displayedMaterialMass}
+            label="Measured Volume"
+            value={measurementsQuery.isLoading ? "—" : displayedVolume}
             icon={Scale}
-            footer="HMA + Cold Mix baseline"
-            sourceBadge={<StatusBadge status="demo" label="Sample" showIcon={false} />}
+            footer={
+              measurementsQuery.isError
+                ? "Backend unavailable"
+                : `${measurements.length} measurements`
+            }
+            sourceBadge={
+              <StatusBadge
+                status={measurementsQuery.isError ? "unreachable" : "healthy"}
+                label={measurementsQuery.isError ? "API Offline" : "Live DB"}
+                showIcon={false}
+              />
+            }
           />
           <StatCard
-            label="Sample Repair Allocation"
-            value={formatCurrency(totalDemoBudgetUsd, currency, 0)}
-            icon={DollarSign}
-            footer="Critical through Low tiers"
-            sourceBadge={<StatusBadge status="demo" label="Sample" showIcon={false} />}
+            label="Saved Reports"
+            value={reportsQuery.isLoading ? "—" : formatNumber(totalReports, 0)}
+            icon={FileText}
+            footer={
+              reportsQuery.isError ? "Backend unavailable" : "Corridor summaries"
+            }
+            sourceBadge={
+              <StatusBadge
+                status={reportsQuery.isError ? "unreachable" : "healthy"}
+                label={reportsQuery.isError ? "API Offline" : "Live DB"}
+                showIcon={false}
+              />
+            }
           />
         </div>
       </section>
 
-      {/* Analytical 8/4 Split: Dominant Chart + Quiet Telemetry Rail */}
+      {/* Analytical 8/4 Split: Live DB Analytics + Subsystem Status */}
       <section
         aria-label="Analytics and Subsystem Status"
         className="grid grid-cols-1 gap-4 lg:grid-cols-12"
@@ -384,12 +451,9 @@ export function DashboardWorkspace() {
         <Card className="lg:col-span-8">
           <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle>Corridor Inspection &amp; Severity Analytics</CardTitle>
-                <StatusBadge status="demo" label="Demo / Sample Data" />
-              </div>
+              <CardTitle>Corridor Inspection &amp; Severity Analytics</CardTitle>
               <CardDescription>
-                6-month sample inspection volume, estimated asphalt tonnage, and defect severity distribution
+                Aggregated directly from live inspections and logged pothole records
               </CardDescription>
             </div>
           </CardHeader>
@@ -397,133 +461,165 @@ export function DashboardWorkspace() {
           <CardContent>
             <Tabs defaultValue="trends" className="w-full">
               <TabsList aria-label="Analytics chart view">
-                <TabsTrigger value="trends">Monthly Trends</TabsTrigger>
+                <TabsTrigger value="trends">Monthly Activity</TabsTrigger>
                 <TabsTrigger value="severity">Severity Breakdown</TabsTrigger>
               </TabsList>
 
               <TabsContent value="trends">
-                <div
-                  className="h-72 w-full pt-3 sm:h-80"
-                  role="img"
-                  aria-label="Area chart showing monthly sample inspections and estimated asphalt tonnage from July to December"
-                >
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart
-                      data={DEMO_MONTHLY_TRENDS}
-                      margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                {monthlyTrends.length === 0 ? (
+                  <div className="pt-3">
+                    <EmptyState
+                      icon={Camera}
+                      title="No inspection telemetry recorded yet"
+                      description="Create an inspection or log potholes to populate live monthly activity trends."
+                      actionLabel="Go to Inspections"
+                      onAction={() => router.push("/inspections")}
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      className="h-72 w-full pt-3 sm:h-80"
+                      role="img"
+                      aria-label="Area chart showing monthly recorded inspections and potholes"
                     >
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        className="stroke-border"
-                      />
-                      <XAxis
-                        dataKey="month"
-                        tick={{ fontSize: 12, fill: "currentColor" }}
-                        className="font-mono text-muted-foreground"
-                      />
-                      <YAxis
-                        tick={{ fontSize: 12, fill: "currentColor" }}
-                        className="font-mono text-muted-foreground"
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: "var(--color-card)",
-                          borderColor: "var(--color-border)",
-                          borderRadius: "6px",
-                          fontSize: "12px",
-                          fontFamily: "var(--font-mono)",
-                        }}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="potholesDetected"
-                        name="Sample Potholes"
-                        stroke="var(--color-accent)"
-                        fill="var(--color-accent)"
-                        fillOpacity={0.14}
-                        strokeWidth={2}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="inspections"
-                        name="Sample Inspections"
-                        stroke="var(--color-muted-foreground)"
-                        fill="var(--color-muted-foreground)"
-                        fillOpacity={0.08}
-                        strokeWidth={1.75}
-                        strokeDasharray="4 4"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-                  <span className="font-mono tabular-nums">
-                    Peak month: Dec (31 inspections / 72 sample defects)
-                  </span>
-                  <Link
-                    href="/estimates"
-                    className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
-                  >
-                    <Calculator className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Open Deterministic Estimator</span>
-                  </Link>
-                </div>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart
+                          data={monthlyTrends}
+                          margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                        >
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            className="stroke-border"
+                          />
+                          <XAxis
+                            dataKey="month"
+                            tick={{ fontSize: 12, fill: "currentColor" }}
+                            className="font-mono text-muted-foreground"
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={{ fontSize: 12, fill: "currentColor" }}
+                            className="font-mono text-muted-foreground"
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: "var(--color-card)",
+                              borderColor: "var(--color-border)",
+                              borderRadius: "6px",
+                              fontSize: "12px",
+                              fontFamily: "var(--font-mono)",
+                            }}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="potholesDetected"
+                            name="Potholes"
+                            stroke="var(--color-accent)"
+                            fill="var(--color-accent)"
+                            fillOpacity={0.14}
+                            strokeWidth={2}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="inspections"
+                            name="Inspections"
+                            stroke="var(--color-muted-foreground)"
+                            fill="var(--color-muted-foreground)"
+                            fillOpacity={0.08}
+                            strokeWidth={1.75}
+                            strokeDasharray="4 4"
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                      <span className="font-mono tabular-nums">
+                        {totalInspections} inspections · {totalPotholes} potholes across{" "}
+                        {monthlyTrends.length} month(s)
+                      </span>
+                      <Link
+                        href="/estimates"
+                        className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+                      >
+                        <Calculator className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Open Deterministic Estimator</span>
+                      </Link>
+                    </div>
+                  </>
+                )}
               </TabsContent>
 
               <TabsContent value="severity">
-                <div
-                  className="h-72 w-full pt-3 sm:h-80"
-                  role="img"
-                  aria-label="Bar chart showing pothole counts across critical, high, medium, and low depth tiers"
-                >
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={DEMO_SEVERITY_BREAKDOWN}
-                      margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                {potholes.length === 0 ? (
+                  <div className="pt-3">
+                    <EmptyState
+                      icon={AlertTriangle}
+                      title="No pothole severity data yet"
+                      description="Log potholes on the Potholes workspace to view live severity distribution."
+                      actionLabel="Open Pothole Catalog"
+                      onAction={() => router.push("/potholes")}
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      className="h-72 w-full pt-3 sm:h-80"
+                      role="img"
+                      aria-label="Bar chart showing pothole counts across critical, high, medium, and low tiers"
                     >
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        className="stroke-border"
-                      />
-                      <XAxis
-                        dataKey="severity"
-                        tick={{ fontSize: 12, fill: "currentColor" }}
-                        className="font-mono text-muted-foreground"
-                      />
-                      <YAxis
-                        tick={{ fontSize: 12, fill: "currentColor" }}
-                        className="font-mono text-muted-foreground"
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: "var(--color-card)",
-                          borderColor: "var(--color-border)",
-                          borderRadius: "6px",
-                          fontSize: "12px",
-                          fontFamily: "var(--font-mono)",
-                        }}
-                      />
-                      <Bar
-                        dataKey="count"
-                        name="Defect Count"
-                        fill="var(--color-primary)"
-                        radius={[4, 4, 0, 0]}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-                  <span className="font-mono tabular-nums">
-                    Critical + High priority share: 27 of 72 sample defects
-                  </span>
-                  <Link
-                    href="/potholes"
-                    className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
-                  >
-                    <span>Inspect Pothole Catalog</span>
-                    <ArrowRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                  </Link>
-                </div>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={severityBreakdown}
+                          margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
+                        >
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            className="stroke-border"
+                          />
+                          <XAxis
+                            dataKey="severity"
+                            tick={{ fontSize: 12, fill: "currentColor" }}
+                            className="font-mono text-muted-foreground"
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={{ fontSize: 12, fill: "currentColor" }}
+                            className="font-mono text-muted-foreground"
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: "var(--color-card)",
+                              borderColor: "var(--color-border)",
+                              borderRadius: "6px",
+                              fontSize: "12px",
+                              fontFamily: "var(--font-mono)",
+                            }}
+                          />
+                          <Bar
+                            dataKey="count"
+                            name="Defect Count"
+                            fill="var(--color-primary)"
+                            radius={[4, 4, 0, 0]}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                      <span className="font-mono tabular-nums">
+                        {potholes.filter((p) => p.severity === "critical" || p.severity === "high").length}{" "}
+                        Critical/High priority of {totalPotholes} logged potholes
+                      </span>
+                      <Link
+                        href="/potholes"
+                        className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+                      >
+                        <span>Inspect Pothole Catalog</span>
+                        <ArrowRight className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </>
+                )}
               </TabsContent>
             </Tabs>
           </CardContent>
@@ -709,7 +805,7 @@ export function DashboardWorkspace() {
                 error={inspectionsQuery.error}
                 onRetry={() => void inspectionsQuery.refetch()}
               />
-            ) : !inspectionsQuery.data || inspectionsQuery.data.items.length === 0 ? (
+            ) : inspections.length === 0 ? (
               <EmptyState
                 icon={Camera}
                 title="No inspections recorded yet"
@@ -731,7 +827,7 @@ export function DashboardWorkspace() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {inspectionsQuery.data.items.map((item) => (
+                  {inspections.slice(0, 6).map((item) => (
                     <TableRow key={item.id}>
                       <TableCell className="font-medium text-foreground">
                         {item.title}

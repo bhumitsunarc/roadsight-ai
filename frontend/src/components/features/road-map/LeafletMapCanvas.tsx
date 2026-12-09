@@ -14,7 +14,7 @@ export interface MapPointItem {
   longitude: number;
   subtitle: string;
   capturedAt: string;
-  source: "demo" | "live";
+  source: "inspection" | "pothole" | "road";
 }
 
 interface LeafletMapCanvasProps {
@@ -123,7 +123,11 @@ export function LeafletMapCanvas({
       });
 
       const sourceLabel =
-        point.source === "live" ? "Live Inspection" : "Demo / Sample Data";
+        point.source === "inspection"
+          ? "Field Inspection"
+          : point.source === "pothole"
+            ? "Detected Defect"
+            : "Road Corridor Start";
 
       marker.bindPopup(
         `<div style="min-width:190px;font-family:sans-serif;font-size:12px;line-height:1.45;">

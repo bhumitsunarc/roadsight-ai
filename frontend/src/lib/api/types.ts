@@ -296,3 +296,146 @@ export interface ChatResponse {
   warnings: string[];
   timestamp: string;
 }
+
+export interface GenericListResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface IDResponse {
+  id: string;
+}
+
+export interface ProjectRecord {
+  id: string;
+  owner_id: string | null;
+  name: string;
+  code: string | null;
+  region: string | null;
+  jurisdiction: string | null;
+  status: string;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectCreateRequest {
+  name: string;
+  code?: string | null;
+  region?: string | null;
+  jurisdiction?: string | null;
+  status?: string;
+  description?: string | null;
+}
+
+export interface RoadRecord {
+  id: string;
+  project_id: string | null;
+  name: string;
+  road_code: string | null;
+  surface_type: string;
+  length_km: number | null;
+  lanes: number | null;
+  start_lat: number | null;
+  start_lng: number | null;
+  end_lat: number | null;
+  end_lng: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RoadCreateRequest {
+  project_id?: string | null;
+  name: string;
+  road_code?: string | null;
+  surface_type?: string;
+  length_km?: number | null;
+  lanes?: number | null;
+  start_lat?: number | null;
+  start_lng?: number | null;
+}
+
+export interface PotholeRecord {
+  id: string;
+  inspection_id: string;
+  image_id: string | null;
+  road_id: string | null;
+  label: string;
+  severity: "critical" | "high" | "medium" | "low" | string;
+  confidence_score: number | null;
+  detection_source: string;
+  bbox_json: { x?: number; y?: number; width?: number; height?: number } | null;
+  segmentation_polygon_json: unknown;
+  latitude: number | null;
+  longitude: number | null;
+  repair_status: "open" | "scheduled" | "in_progress" | "repaired" | string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PotholeCreateRequest {
+  inspection_id: string;
+  road_id?: string | null;
+  label?: string;
+  severity?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  repair_status?: string;
+  notes?: string | null;
+}
+
+export interface MeasurementRecord {
+  id: string;
+  pothole_id: string;
+  length_m: number;
+  width_m: number;
+  depth_m: number;
+  surface_area_m2: number | null;
+  volume_m3: number;
+  methodology: string;
+  verification_status: VerificationStatus | string;
+  calibration_status: string;
+  calibration_reference: string | null;
+  confidence_score: number | null;
+  pixel_gsd_mm: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MeasurementCreateRequest {
+  pothole_id: string;
+  length_m: number;
+  width_m: number;
+  depth_m: number;
+  methodology?: string;
+  verification_status?: VerificationStatus;
+  calibration_status?: string;
+  calibration_reference?: string | null;
+}
+
+export interface ReportRecord {
+  id: string;
+  project_id: string | null;
+  inspection_id: string | null;
+  title: string;
+  report_type: string;
+  status: string;
+  summary_markdown: string | null;
+  ai_narrative: string | null;
+  totals_json: Record<string, unknown> | null;
+  generated_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReportCreateRequest {
+  title: string;
+  project_id?: string | null;
+  inspection_id?: string | null;
+  report_type?: string;
+  status?: string;
+  summary_markdown?: string | null;
+}

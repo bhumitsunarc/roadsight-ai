@@ -44,16 +44,6 @@ const initialState: UiState = {
       read: false,
       href: "/settings",
     },
-    {
-      id: "notif-demo-data",
-      title: "Sample Telemetry Active",
-      description:
-        "Potholes, Measurements, Reports, and Road Map display labeled demo fixtures.",
-      severity: "warning",
-      timestamp: "2026-12-07T11:00:00Z",
-      read: true,
-      href: "/potholes",
-    },
   ],
 };
 

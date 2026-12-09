@@ -13,13 +13,25 @@ import type {
   DatabaseHealthResponse,
   EstimateCalculateRequest,
   EstimateCalculateResponse,
+  GenericListResponse,
   HealthResponse,
+  IDResponse,
   InspectionCreateRequest,
   InspectionDetailResponse,
   InspectionListParams,
   InspectionListResponse,
   InspectionUploadMetadata,
   InspectionUploadResponse,
+  MeasurementCreateRequest,
+  MeasurementRecord,
+  PotholeCreateRequest,
+  PotholeRecord,
+  ProjectCreateRequest,
+  ProjectRecord,
+  ReportCreateRequest,
+  ReportRecord,
+  RoadCreateRequest,
+  RoadRecord,
   SystemInfoResponse,
 } from "@/lib/api/types";
 
@@ -31,6 +43,13 @@ export const queryKeys = {
   inspections: (params?: InspectionListParams) =>
     ["inspections", params ?? {}] as const,
   inspectionDetail: (id: string) => ["inspections", id] as const,
+  projects: (page = 1, pageSize = 50) => ["projects", page, pageSize] as const,
+  roads: (page = 1, pageSize = 100) => ["roads", page, pageSize] as const,
+  potholes: (params?: { page?: number; page_size?: number; severity?: string }) =>
+    ["potholes", params ?? {}] as const,
+  measurements: (params?: { page?: number; page_size?: number; pothole_id?: string }) =>
+    ["measurements", params ?? {}] as const,
+  reports: (page = 1, pageSize = 50) => ["reports", page, pageSize] as const,
 };
 
 export async function fetchHealth(): Promise<HealthResponse> {
@@ -273,5 +292,154 @@ export function useCalculateEstimateMutation() {
 export function useChatMutation() {
   return useMutation<ChatResponse, ApiError, ChatRequest>({
     mutationFn: sendChatMessage,
+  });
+}
+
+export function useProjectsQuery(page = 1, pageSize = 50) {
+  return useQuery<GenericListResponse<ProjectRecord>, ApiError>({
+    queryKey: queryKeys.projects(page, pageSize),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GenericListResponse<ProjectRecord>>(
+        "/projects",
+        { params: { page, page_size: pageSize } }
+      );
+      return data;
+    },
+    retry: 1,
+  });
+}
+
+export function useCreateProjectMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<IDResponse, ApiError, ProjectCreateRequest>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<IDResponse>("/projects", payload);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
+}
+
+export function useRoadsQuery(page = 1, pageSize = 100) {
+  return useQuery<GenericListResponse<RoadRecord>, ApiError>({
+    queryKey: queryKeys.roads(page, pageSize),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GenericListResponse<RoadRecord>>(
+        "/roads",
+        { params: { page, page_size: pageSize } }
+      );
+      return data;
+    },
+    retry: 1,
+  });
+}
+
+export function useCreateRoadMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<IDResponse, ApiError, RoadCreateRequest>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<IDResponse>("/roads", payload);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["roads"] });
+    },
+  });
+}
+
+export function usePotholesQuery(params?: {
+  page?: number;
+  page_size?: number;
+  severity?: string;
+}) {
+  return useQuery<GenericListResponse<PotholeRecord>, ApiError>({
+    queryKey: queryKeys.potholes(params),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GenericListResponse<PotholeRecord>>(
+        "/potholes",
+        { params: { page: params?.page ?? 1, page_size: params?.page_size ?? 100, severity: params?.severity } }
+      );
+      return data;
+    },
+    retry: 1,
+  });
+}
+
+export function useCreatePotholeMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<IDResponse, ApiError, PotholeCreateRequest>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<IDResponse>("/potholes", payload);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["potholes"] });
+      queryClient.invalidateQueries({ queryKey: ["inspections"] });
+    },
+  });
+}
+
+export function useMeasurementsQuery(params?: {
+  page?: number;
+  page_size?: number;
+  pothole_id?: string;
+}) {
+  return useQuery<GenericListResponse<MeasurementRecord>, ApiError>({
+    queryKey: queryKeys.measurements(params),
+    queryFn: async () => {
+      const { data } = await apiClient.get<
+        GenericListResponse<MeasurementRecord>
+      >("/measurements", {
+        params: {
+          page: params?.page ?? 1,
+          page_size: params?.page_size ?? 100,
+          pothole_id: params?.pothole_id,
+        },
+      });
+      return data;
+    },
+    retry: 1,
+  });
+}
+
+export function useCreateMeasurementMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<IDResponse, ApiError, MeasurementCreateRequest>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<IDResponse>("/measurements", payload);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["measurements"] });
+    },
+  });
+}
+
+export function useReportsQuery(page = 1, pageSize = 50) {
+  return useQuery<GenericListResponse<ReportRecord>, ApiError>({
+    queryKey: queryKeys.reports(page, pageSize),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GenericListResponse<ReportRecord>>(
+        "/reports",
+        { params: { page, page_size: pageSize } }
+      );
+      return data;
+    },
+    retry: 1,
+  });
+}
+
+export function useCreateReportMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<IDResponse, ApiError, ReportCreateRequest>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<IDResponse>("/reports", payload);
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["reports"] });
+    },
   });
 }

@@ -49,7 +49,7 @@ import type {
   ShapeMode,
   VerificationStatus,
 } from "@/lib/api/types";
-import { MATERIAL_PRESETS } from "@/lib/demo-data";
+import { MATERIAL_PRESETS } from "@/lib/materials";
 import {
   downloadCsv,
   downloadJson,
@@ -329,7 +329,7 @@ export function EstimatesWorkspace() {
       calibration_reference: "Field Laser Rod + 120mm Target",
       persist: false,
     });
-    toast.info("Loaded critical sample dimensions (PH-2026-0104)");
+    toast.info("Loaded standard HMA calibration preset");
   };
 
   const handleExportJson = () => {
@@ -432,7 +432,7 @@ export function EstimatesWorkspace() {
               size="sm"
               onClick={loadCriticalSample}
             >
-              Load Sample Pothole
+              Load HMA Preset
             </Button>
             <Button
               type="button"

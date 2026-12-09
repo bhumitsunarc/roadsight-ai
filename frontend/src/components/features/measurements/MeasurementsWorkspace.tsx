@@ -3,10 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
-import { Calculator, Ruler, Search } from "lucide-react";
-import { DemoDataBanner } from "@/components/shared/DemoDataBanner";
+import { Calculator, Plus, RefreshCw, Ruler, Search } from "lucide-react";
+import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { EmptyState } from "@/components/shared/StateViews";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +16,17 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -32,7 +42,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { DEMO_MEASUREMENTS, type DemoMeasurementRecord } from "@/lib/demo-data";
+import {
+  useCreateMeasurementMutation,
+  useMeasurementsQuery,
+  usePotholesQuery,
+} from "@/lib/api/endpoints";
+import type { MeasurementRecord, VerificationStatus } from "@/lib/api/types";
 import { formatDateTime, formatNumber } from "@/lib/utils";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { setUnitSystem } from "@/store/slices/workspaceSlice";
@@ -50,51 +65,75 @@ export function MeasurementsWorkspace() {
   const [methodologyFilter, setMethodologyFilter] = React.useState("all");
   const [calibrationFilter, setCalibrationFilter] = React.useState("all");
   const [verificationFilter, setVerificationFilter] = React.useState("all");
-  const [selectedId, setSelectedId] = React.useState<string>(
-    DEMO_MEASUREMENTS[0]?.id ?? ""
-  );
+  const [selectedId, setSelectedId] = React.useState<string>("");
+
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [formPotholeId, setFormPotholeId] = React.useState("");
+  const [formLengthM, setFormLengthM] = React.useState("1.0");
+  const [formWidthM, setFormWidthM] = React.useState("0.75");
+  const [formDepthM, setFormDepthM] = React.useState("0.08");
+  const [formMethodology, setFormMethodology] = React.useState("rectangular_prism");
+  const [formVerification, setFormVerification] =
+    React.useState<VerificationStatus>("physically_verified");
+  const [formCalibration, setFormCalibration] = React.useState("calibrated");
+  const [formCalRef, setFormCalRef] = React.useState("");
+
+  const measurementsQuery = useMeasurementsQuery({ page: 1, page_size: 100 });
+  const potholesQuery = usePotholesQuery({ page: 1, page_size: 100 });
+  const createMeasurementMutation = useCreateMeasurementMutation();
 
   const filtered = React.useMemo(() => {
+    const rows = measurementsQuery.data?.items ?? [];
     const q = search.trim().toLowerCase();
-    return DEMO_MEASUREMENTS.filter((m) => {
+    return rows.filter((m) => {
       if (methodologyFilter !== "all" && m.methodology !== methodologyFilter) {
         return false;
       }
-      if (calibrationFilter !== "all" && m.calibrationStatus !== calibrationFilter) {
+      if (calibrationFilter !== "all" && m.calibration_status !== calibrationFilter) {
         return false;
       }
-      if (verificationFilter !== "all" && m.verificationStatus !== verificationFilter) {
+      if (verificationFilter !== "all" && m.verification_status !== verificationFilter) {
         return false;
       }
       if (
         q &&
         !m.id.toLowerCase().includes(q) &&
-        !m.potholeId.toLowerCase().includes(q) &&
-        !m.roadName.toLowerCase().includes(q)
+        !m.pothole_id.toLowerCase().includes(q) &&
+        !(m.calibration_reference ?? "").toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [search, methodologyFilter, calibrationFilter, verificationFilter]);
+  }, [
+    measurementsQuery.data,
+    search,
+    methodologyFilter,
+    calibrationFilter,
+    verificationFilter,
+  ]);
 
-  const selected: DemoMeasurementRecord | null = React.useMemo(() => {
+  const selected: MeasurementRecord | null = React.useMemo(() => {
     return filtered.find((m) => m.id === selectedId) ?? filtered[0] ?? null;
   }, [filtered, selectedId]);
 
-  const totalVolumeM3 = filtered.reduce((sum, item) => sum + item.volumeM3, 0);
+  const totalVolumeM3 = filtered.reduce((sum, item) => sum + item.volume_m3, 0);
   const verifiedCount = filtered.filter(
-    (item) => item.verificationStatus === "physically_verified"
+    (item) => item.verification_status === "physically_verified"
   ).length;
   const calibratedCount = filtered.filter(
-    (item) => item.calibrationStatus === "calibrated"
+    (item) => item.calibration_status === "calibrated"
   ).length;
+  const withConfidence = filtered.filter((i) => i.confidence_score !== null);
   const avgConfidence =
-    filtered.length > 0
-      ? (filtered.reduce((sum, item) => sum + item.confidenceScore, 0) /
-          filtered.length) *
+    withConfidence.length > 0
+      ? (withConfidence.reduce(
+          (sum, item) => sum + (item.confidence_score ?? 0),
+          0
+        ) /
+          withConfidence.length) *
         100
-      : 0;
+      : null;
 
   const isImperial = unitSystem === "imperial";
   const lengthLabel = isImperial ? "ft" : "m";
@@ -107,6 +146,42 @@ export function MeasurementsWorkspace() {
     isImperial ? (m2 * M2_TO_FT2).toFixed(2) : m2.toFixed(3);
   const fmtVol = (m3: number) =>
     isImperial ? (m3 * M3_TO_FT3).toFixed(3) : m3.toFixed(4);
+
+  const handleCreateMeasurement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formPotholeId) {
+      toast.error("Please select a parent pothole record");
+      return;
+    }
+    const len = Number(formLengthM);
+    const wid = Number(formWidthM);
+    const dep = Number(formDepthM);
+    if (!(len > 0 && wid > 0 && dep > 0)) {
+      toast.error("Length, width, and depth must be positive numbers");
+      return;
+    }
+    try {
+      const created = await createMeasurementMutation.mutateAsync({
+        pothole_id: formPotholeId,
+        length_m: len,
+        width_m: wid,
+        depth_m: dep,
+        methodology: formMethodology,
+        verification_status: formVerification,
+        calibration_status: formCalibration,
+        calibration_reference: formCalRef.trim() || null,
+      });
+      toast.success("Measurement recorded", { description: `ID: ${created.id}` });
+      setSelectedId(created.id);
+      setCreateOpen(false);
+    } catch (err) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: string }).message)
+          : "Could not save measurement.";
+      toast.error("Failed to create measurement", { description: msg });
+    }
+  };
 
   const resetFilters = () => {
     setSearch("");
@@ -123,15 +198,18 @@ export function MeasurementsWorkspace() {
         transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
-  const toEstimatorHref = (m: DemoMeasurementRecord) => {
+  const toEstimatorHref = (m: MeasurementRecord) => {
     const shape =
       m.methodology === "elliptical_prism" ? "elliptical" : "rectangular";
     const params = new URLSearchParams({
-      length: String(m.lengthM),
-      width: String(m.widthM),
-      depth: String(m.depthM),
+      length: String(m.length_m),
+      width: String(m.width_m),
+      depth: String(m.depth_m),
       shape,
-      verified: m.verificationStatus,
+      verified:
+        m.verification_status === "physically_verified"
+          ? "physically_verified"
+          : "estimated",
     });
     return `/estimates?${params.toString()}`;
   };
@@ -140,37 +218,181 @@ export function MeasurementsWorkspace() {
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
         title="Pothole Metrology & Measurements"
-        description="Dimensional geometry, surface area, volume integration methodology, and field verification"
-        badge={<StatusBadge status="demo" label="Demo / Sample Data" />}
-        actions={
-          <div className="flex items-center gap-1 rounded-md border border-border bg-card p-1">
-            <Button
-              type="button"
-              variant={unitSystem === "metric" ? "primary" : "ghost"}
-              size="sm"
-              onClick={() => dispatch(setUnitSystem("metric"))}
-              aria-pressed={unitSystem === "metric"}
-            >
-              Metric (m / m³)
-            </Button>
-            <Button
-              type="button"
-              variant={unitSystem === "imperial" ? "primary" : "ghost"}
-              size="sm"
-              onClick={() => dispatch(setUnitSystem("imperial"))}
-              aria-pressed={unitSystem === "imperial"}
-            >
-              Imperial (ft / ft³)
-            </Button>
-          </div>
+        description="Live database dimensional geometry, surface area, volume methodology, and field verification"
+        badge={
+          <StatusBadge
+            status={measurementsQuery.isError ? "unreachable" : "healthy"}
+            label={measurementsQuery.isError ? "API Offline" : "Live DB"}
+          />
         }
-      />
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => void measurementsQuery.refetch()}
+            >
+              <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Refresh</span>
+            </Button>
 
-      <DemoDataBanner
-        title="Demo / Sample Data — Automated Depth Estimation Not Integrated"
-        description="Depth Anything V2 and OpenCV camera calibration interfaces are prepared on the backend. These sample rows illustrate how calibrated/verified field measurements separate from uncalibrated estimates."
-        actionHref="/estimates"
-        actionLabel="Open Estimation Studio"
+            <div className="flex items-center gap-1 rounded-md border border-border bg-card p-1">
+              <Button
+                type="button"
+                variant={unitSystem === "metric" ? "primary" : "ghost"}
+                size="sm"
+                onClick={() => dispatch(setUnitSystem("metric"))}
+                aria-pressed={unitSystem === "metric"}
+              >
+                Metric (m / m³)
+              </Button>
+              <Button
+                type="button"
+                variant={unitSystem === "imperial" ? "primary" : "ghost"}
+                size="sm"
+                onClick={() => dispatch(setUnitSystem("imperial"))}
+                aria-pressed={unitSystem === "imperial"}
+              >
+                Imperial (ft / ft³)
+              </Button>
+            </div>
+
+            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+              <DialogTrigger asChild>
+                <Button variant="accent" size="sm">
+                  <Plus className="size-4" aria-hidden="true" />
+                  <span>Record Measurement</span>
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Record Pothole Measurement</DialogTitle>
+                  <DialogDescription>
+                    Persist dimensional field or calibrated measurements in meters for a logged pothole.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <form onSubmit={handleCreateMeasurement} className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="msr-pothole">Parent Pothole</Label>
+                    <Select value={formPotholeId} onValueChange={setFormPotholeId}>
+                      <SelectTrigger id="msr-pothole">
+                        <SelectValue placeholder="Select pothole record" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(potholesQuery.data?.items ?? []).map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.id.slice(0, 8)} · {p.label} ({p.severity})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="space-y-1">
+                      <Label htmlFor="msr-len">Length (m)</Label>
+                      <Input
+                        id="msr-len"
+                        type="number"
+                        step="any"
+                        value={formLengthM}
+                        onChange={(e) => setFormLengthM(e.target.value)}
+                        className="font-mono tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="msr-wid">Width (m)</Label>
+                      <Input
+                        id="msr-wid"
+                        type="number"
+                        step="any"
+                        value={formWidthM}
+                        onChange={(e) => setFormWidthM(e.target.value)}
+                        className="font-mono tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="msr-dep">Depth (m)</Label>
+                      <Input
+                        id="msr-dep"
+                        type="number"
+                        step="any"
+                        value={formDepthM}
+                        onChange={(e) => setFormDepthM(e.target.value)}
+                        className="font-mono tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="space-y-1">
+                      <Label htmlFor="msr-meth">Methodology</Label>
+                      <Select value={formMethodology} onValueChange={setFormMethodology}>
+                        <SelectTrigger id="msr-meth">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="rectangular_prism">rectangular_prism</SelectItem>
+                          <SelectItem value="elliptical_prism">elliptical_prism</SelectItem>
+                          <SelectItem value="pixel_depth_grid">pixel_depth_grid</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="msr-ver">Verification</Label>
+                      <Select
+                        value={formVerification}
+                        onValueChange={(v) => setFormVerification(v as VerificationStatus)}
+                      >
+                        <SelectTrigger id="msr-ver">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="physically_verified">Physically Verified</SelectItem>
+                          <SelectItem value="estimated">Estimated</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="msr-cal">Calibration</Label>
+                      <Select value={formCalibration} onValueChange={setFormCalibration}>
+                        <SelectTrigger id="msr-cal">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="calibrated">Calibrated</SelectItem>
+                          <SelectItem value="uncalibrated">Uncalibrated</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="msr-calref">Calibration Reference (optional)</Label>
+                    <Input
+                      id="msr-calref"
+                      value={formCalRef}
+                      onChange={(e) => setFormCalRef(e.target.value)}
+                      placeholder="Straightedge / laser rod reference"
+                    />
+                  </div>
+
+                  <DialogFooter>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      disabled={createMeasurementMutation.isPending}
+                    >
+                      {createMeasurementMutation.isPending ? "Saving..." : "Save Measurement"}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          </>
+        }
       />
 
       {/* Compact Instrument Summary Strip */}
@@ -213,10 +435,10 @@ export function MeasurementsWorkspace() {
             Mean Confidence
           </span>
           <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-foreground">
-            {formatNumber(avgConfidence, 1)}%
+            {avgConfidence !== null ? `${formatNumber(avgConfidence, 1)}%` : "—"}
           </div>
           <span className="mt-0.5 block text-xs text-muted-foreground">
-            Sample metrology precision
+            {withConfidence.length > 0 ? "Scored records" : "No CV scores yet"}
           </span>
         </div>
       </div>
@@ -229,8 +451,8 @@ export function MeasurementsWorkspace() {
             aria-hidden="true"
           />
           <Input
-            aria-label="Search measurement ID, pothole ID, or road"
-            placeholder="Search MSR-ID, PH-ID, or road"
+            aria-label="Search measurement ID, pothole ID, or reference"
+            placeholder="Search measurement ID, pothole ID, or ref"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
@@ -291,13 +513,39 @@ export function MeasurementsWorkspace() {
       </div>
 
       {/* Main Metrology Table */}
-      {filtered.length === 0 ? (
+      {measurementsQuery.isLoading ? (
+        <LoadingState rows={5} />
+      ) : measurementsQuery.isError ? (
+        <ErrorState
+          title="Unable to load measurements"
+          error={measurementsQuery.error}
+          onRetry={() => void measurementsQuery.refetch()}
+        />
+      ) : filtered.length === 0 ? (
         <EmptyState
           icon={Ruler}
-          title="No measurement records match filters"
-          description="Clear one or more metrology filters to view the sample dimension table."
-          actionLabel="Reset Filters"
-          onAction={resetFilters}
+          title={
+            (measurementsQuery.data?.total ?? 0) === 0
+              ? "No measurements recorded yet"
+              : "No measurement records match filters"
+          }
+          description={
+            (measurementsQuery.data?.total ?? 0) === 0
+              ? "Record dimensional measurements for a logged pothole to compute volumes and dispatch material estimates."
+              : "Clear one or more metrology filters to view records."
+          }
+          actionLabel={
+            (measurementsQuery.data?.total ?? 0) === 0
+              ? "Record Measurement"
+              : "Reset Filters"
+          }
+          onAction={() => {
+            if ((measurementsQuery.data?.total ?? 0) === 0) {
+              setCreateOpen(true);
+            } else {
+              resetFilters();
+            }
+          }}
         />
       ) : (
         <Card>
@@ -314,7 +562,6 @@ export function MeasurementsWorkspace() {
               <TableHeader>
                 <TableRow>
                   <TableHead>ID / Pothole</TableHead>
-                  <TableHead>Road Corridor</TableHead>
                   <TableHead className="text-right">L ({lengthLabel})</TableHead>
                   <TableHead className="text-right">W ({lengthLabel})</TableHead>
                   <TableHead className="text-right">D ({lengthLabel})</TableHead>
@@ -341,29 +588,28 @@ export function MeasurementsWorkspace() {
                           onClick={() => setSelectedId(item.id)}
                           className="rounded text-left font-mono text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          {item.id}
+                          {item.id.slice(0, 8)}
                         </button>
                         <span className="block font-mono text-xs text-muted-foreground">
-                          {item.potholeId}
+                          {item.pothole_id.slice(0, 8)}
                         </span>
                       </TableCell>
-                      <TableCell className="max-w-44 truncate font-medium text-foreground">
-                        {item.roadName}
+                      <TableCell className="text-right font-mono tabular-nums whitespace-nowrap">
+                        {fmtLength(item.length_m)}
                       </TableCell>
                       <TableCell className="text-right font-mono tabular-nums whitespace-nowrap">
-                        {fmtLength(item.lengthM)}
+                        {fmtLength(item.width_m)}
                       </TableCell>
                       <TableCell className="text-right font-mono tabular-nums whitespace-nowrap">
-                        {fmtLength(item.widthM)}
+                        {fmtLength(item.depth_m)}
                       </TableCell>
                       <TableCell className="text-right font-mono tabular-nums whitespace-nowrap">
-                        {fmtLength(item.depthM)}
-                      </TableCell>
-                      <TableCell className="text-right font-mono tabular-nums whitespace-nowrap">
-                        {fmtArea(item.surfaceAreaM2)}
+                        {item.surface_area_m2 !== null
+                          ? fmtArea(item.surface_area_m2)
+                          : "—"}
                       </TableCell>
                       <TableCell className="text-right font-mono font-semibold tabular-nums whitespace-nowrap">
-                        {fmtVol(item.volumeM3)}
+                        {fmtVol(item.volume_m3)}
                       </TableCell>
                       <TableCell>
                         <code className="rounded border border-border bg-raised px-1.5 py-0.5 font-mono text-xs text-foreground">
@@ -371,13 +617,15 @@ export function MeasurementsWorkspace() {
                         </code>
                       </TableCell>
                       <TableCell>
-                        <StatusBadge status={item.calibrationStatus} />
+                        <StatusBadge status={item.calibration_status} />
                       </TableCell>
                       <TableCell>
-                        <StatusBadge status={item.verificationStatus} />
+                        <StatusBadge status={item.verification_status} />
                       </TableCell>
                       <TableCell className="text-right font-mono tabular-nums whitespace-nowrap">
-                        {Math.round(item.confidenceScore * 100)}%
+                        {item.confidence_score !== null
+                          ? `${Math.round(item.confidence_score * 100)}%`
+                          : "—"}
                       </TableCell>
                       <TableCell className="text-right whitespace-nowrap">
                         <Button variant="outline" size="sm" asChild>
@@ -402,10 +650,11 @@ export function MeasurementsWorkspace() {
           <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle>
-                Selected Record Breakdown: {selected.id} ({selected.potholeId})
+                Selected Record Breakdown: {selected.id.slice(0, 8)}
               </CardTitle>
               <CardDescription>
-                {selected.roadName} · Measured {formatDateTime(selected.measuredAt)}
+                Pothole {selected.pothole_id.slice(0, 8)} · Recorded{" "}
+                {formatDateTime(selected.created_at)}
               </CardDescription>
             </div>
             <Button variant="primary" size="sm" asChild>
@@ -422,7 +671,7 @@ export function MeasurementsWorkspace() {
                   Calibration Reference
                 </span>
                 <span className="mt-1 block font-medium text-foreground">
-                  {selected.calibrationReference || "None (Uncalibrated heuristic)"}
+                  {selected.calibration_reference || "None"}
                 </span>
               </div>
               <div className="rounded-md border border-border bg-raised/40 p-3">
@@ -430,8 +679,8 @@ export function MeasurementsWorkspace() {
                   Pixel Ground Sample Distance
                 </span>
                 <span className="mt-1 block font-mono tabular-nums font-semibold text-foreground">
-                  {selected.pixelGsdMm !== null
-                    ? `${selected.pixelGsdMm.toFixed(2)} mm/px`
+                  {selected.pixel_gsd_mm !== null
+                    ? `${selected.pixel_gsd_mm.toFixed(2)} mm/px`
                     : "Not applicable"}
                 </span>
               </div>
@@ -440,8 +689,8 @@ export function MeasurementsWorkspace() {
                   Canonical Metric Dimensions
                 </span>
                 <span className="mt-1 block font-mono tabular-nums text-foreground">
-                  {selected.lengthM.toFixed(2)}m × {selected.widthM.toFixed(2)}m ×{" "}
-                  {selected.depthM.toFixed(3)}m
+                  {selected.length_m.toFixed(2)}m × {selected.width_m.toFixed(2)}m ×{" "}
+                  {selected.depth_m.toFixed(3)}m
                 </span>
               </div>
               <div className="rounded-md border border-border bg-raised/40 p-3">
@@ -449,8 +698,8 @@ export function MeasurementsWorkspace() {
                   Audit Status
                 </span>
                 <div className="mt-1 flex flex-wrap gap-1.5">
-                  <StatusBadge status={selected.calibrationStatus} />
-                  <StatusBadge status={selected.verificationStatus} />
+                  <StatusBadge status={selected.calibration_status} />
+                  <StatusBadge status={selected.verification_status} />
                 </div>
               </div>
             </div>

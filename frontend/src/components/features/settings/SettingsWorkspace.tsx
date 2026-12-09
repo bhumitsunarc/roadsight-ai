@@ -48,7 +48,7 @@ import {
   useSystemInfoQuery,
 } from "@/lib/api/endpoints";
 import { isClerkConfigured, useAppAuth } from "@/lib/auth";
-import { MATERIAL_PRESETS } from "@/lib/demo-data";
+import { MATERIAL_PRESETS } from "@/lib/materials";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { useAppDispatch, useAppSelector } from "@/store";
 import { markAllNotificationsRead, setTheme, type ThemeMode } from "@/store/slices/uiSlice";

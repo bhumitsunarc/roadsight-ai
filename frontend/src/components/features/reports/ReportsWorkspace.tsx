@@ -3,18 +3,22 @@
 import * as React from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import {
+  CheckCircle2,
+  ClipboardCheck,
+  DollarSign,
   Download,
-  Eye,
   FileSpreadsheet,
   FileText,
+  Layers,
+  Plus,
   Printer,
-  Search,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
-import { DemoDataBanner } from "@/components/shared/DemoDataBanner";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { EmptyState } from "@/components/shared/StateViews";
+import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -30,8 +34,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -47,102 +53,273 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { DEMO_REPORTS, type DemoReportRecord } from "@/lib/demo-data";
+import { Textarea } from "@/components/ui/textarea";
 import {
-  cn,
-  downloadCsv,
-  downloadJson,
-  formatCurrency,
-  formatDateTime,
-  formatNumber,
-} from "@/lib/utils";
-import { useAppSelector } from "@/store";
+  useCreateReportMutation,
+  useInspectionsQuery,
+  useProjectsQuery,
+  useReportsQuery,
+} from "@/lib/api/endpoints";
+import type { ReportRecord } from "@/lib/api/types";
+import { cn, formatCurrency, formatDateTime } from "@/lib/utils";
+
+function downloadBlob(content: string, filename: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function escapeCsvCell(value: string | number | null | undefined): string {
+  const str = String(value ?? "");
+  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function readNumericTotal(
+  totals: Record<string, unknown> | null,
+  keys: string[]
+): number | null {
+  if (!totals) return null;
+  for (const key of keys) {
+    const val = totals[key];
+    if (typeof val === "number" && Number.isFinite(val)) {
+      return val;
+    }
+    if (typeof val === "string" && val.trim() !== "" && !Number.isNaN(Number(val))) {
+      return Number(val);
+    }
+  }
+  return null;
+}
+
+interface ReportLineItem {
+  id: string;
+  material: string;
+  potholeCount: number;
+  volumeM3: number;
+  massKg: number;
+  estimatedCostUsd: number;
+}
+
+function extractLineItems(totals: Record<string, unknown> | null): ReportLineItem[] {
+  if (!totals) return [];
+  const raw = totals.line_items ?? totals.lineItems ?? totals.materials;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item, idx) => ({
+      id: String(item.id ?? `item-${idx + 1}`),
+      material: String(item.material ?? item.material_name ?? "Unspecified Material"),
+      potholeCount: Number(item.potholeCount ?? item.pothole_count ?? 0) || 0,
+      volumeM3: Number(item.volumeM3 ?? item.volume_m3 ?? 0) || 0,
+      massKg: Number(item.massKg ?? item.mass_kg ?? 0) || 0,
+      estimatedCostUsd: Number(item.estimatedCostUsd ?? item.estimated_cost_usd ?? 0) || 0,
+    }));
+}
 
 export function ReportsWorkspace() {
   const shouldReduceMotion = useReducedMotion();
-  const currency = useAppSelector((state) => state.workspace.defaultCurrency);
+  const [selectedId, setSelectedId] = React.useState<string>("");
+  const [previewOpen, setPreviewOpen] = React.useState(false);
+  const [createOpen, setCreateOpen] = React.useState(false);
 
-  const [search, setSearch] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState("all");
-  const [typeFilter, setTypeFilter] = React.useState("all");
-  const [selectedId, setSelectedId] = React.useState<string>(
-    DEMO_REPORTS[0]?.id ?? ""
+  // Create Report Form
+  const [formTitle, setFormTitle] = React.useState("");
+  const [formType, setFormType] = React.useState("inspection_summary");
+  const [formProjectId, setFormProjectId] = React.useState<string>("none");
+  const [formInspectionId, setFormInspectionId] = React.useState<string>("none");
+  const [formSummary, setFormSummary] = React.useState("");
+
+  const reportsQuery = useReportsQuery(1, 50);
+  const projectsQuery = useProjectsQuery(1, 50);
+  const inspectionsQuery = useInspectionsQuery({ page: 1, page_size: 50 });
+  const createReportMutation = useCreateReportMutation();
+
+  const reports = reportsQuery.data?.items ?? [];
+
+  const projectsById = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of projectsQuery.data?.items ?? []) {
+      map.set(p.id, p.name);
+    }
+    return map;
+  }, [projectsQuery.data]);
+
+  const inspectionsById = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const insp of inspectionsQuery.data?.items ?? []) {
+      map.set(insp.id, insp.road_name_snapshot || insp.title);
+    }
+    return map;
+  }, [inspectionsQuery.data]);
+
+  const selectedReport: ReportRecord | null = React.useMemo(() => {
+    return reports.find((r) => r.id === selectedId) ?? reports[0] ?? null;
+  }, [reports, selectedId]);
+
+  const lineItems = React.useMemo(
+    () => extractLineItems(selectedReport?.totals_json ?? null),
+    [selectedReport]
   );
-  const [printModalOpen, setPrintModalOpen] = React.useState(false);
 
-  const filteredReports = React.useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return DEMO_REPORTS.filter((r) => {
-      if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      if (typeFilter !== "all" && r.reportType !== typeFilter) return false;
-      if (
-        q &&
-        !r.id.toLowerCase().includes(q) &&
-        !r.title.toLowerCase().includes(q) &&
-        !r.corridor.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [search, statusFilter, typeFilter]);
+  const metrics = React.useMemo(() => {
+    const totals = selectedReport?.totals_json ?? null;
+    const totalPotholes = readNumericTotal(totals, [
+      "total_potholes",
+      "totalPotholes",
+      "pothole_count",
+    ]);
+    const totalVolumeM3 = readNumericTotal(totals, [
+      "total_volume_m3",
+      "totalVolumeM3",
+      "volume_m3",
+    ]);
+    const totalMassKg = readNumericTotal(totals, [
+      "total_mass_kg",
+      "totalMassKg",
+      "mass_kg",
+    ]);
+    const totalCostUsd = readNumericTotal(totals, [
+      "total_cost_usd",
+      "totalCostUsd",
+      "estimated_cost_usd",
+    ]);
+    return { totalPotholes, totalVolumeM3, totalMassKg, totalCostUsd };
+  }, [selectedReport]);
 
-  const selectedReport: DemoReportRecord | null = React.useMemo(() => {
-    return (
-      filteredReports.find((r) => r.id === selectedId) ??
-      filteredReports[0] ??
-      null
-    );
-  }, [filteredReports, selectedId]);
+  const handleCreateReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formTitle.trim()) {
+      toast.error("Please enter a report title");
+      return;
+    }
 
-  const handleExportCsv = (report: DemoReportRecord) => {
-    downloadCsv(
-      `${report.id}-repair-schedule.csv`,
-      [
-        "Report ID",
-        "Report Title",
-        "Corridor",
-        "Pothole ID",
-        "Location",
-        "Severity",
-        "Dimensions",
-        "Volume (m3)",
-        "Material (kg)",
-        "Estimated Cost (USD)",
-      ],
-      report.lineItems.map((line) => [
-        report.id,
-        report.title,
-        report.corridor,
-        line.potholeId,
-        line.location,
-        line.severity,
-        line.dimensions,
-        line.volumeM3,
-        line.materialKg,
-        line.costUsd,
-      ])
-    );
-    toast.success("Exported Excel-compatible CSV", {
-      description: `${report.id}-repair-schedule.csv downloaded`,
-    });
-  };
-
-  const handleExportJson = (report: DemoReportRecord) => {
-    downloadJson(`${report.id}-summary.json`, report);
-    toast.success("Exported report JSON");
-  };
-
-  const handlePrint = () => {
-    if (typeof window !== "undefined") {
-      window.print();
+    try {
+      const created = await createReportMutation.mutateAsync({
+        title: formTitle.trim(),
+        report_type: formType,
+        project_id: formProjectId !== "none" ? formProjectId : null,
+        inspection_id: formInspectionId !== "none" ? formInspectionId : null,
+        summary_markdown: formSummary.trim() || null,
+        status: "draft",
+      });
+      toast.success("Inspection report created", { description: `ID: ${created.id}` });
+      setSelectedId(created.id);
+      setFormTitle("");
+      setFormSummary("");
+      setFormProjectId("none");
+      setFormInspectionId("none");
+      setCreateOpen(false);
+    } catch (err) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: string }).message)
+          : "Could not create report.";
+      toast.error("Failed to create report", { description: msg });
     }
   };
 
-  const resetFilters = () => {
-    setSearch("");
-    setStatusFilter("all");
-    setTypeFilter("all");
+  const handleExportCsv = () => {
+    if (!selectedReport) return;
+
+    const projectName = selectedReport.project_id
+      ? projectsById.get(selectedReport.project_id) ?? selectedReport.project_id
+      : "Unassigned";
+    const inspectionName = selectedReport.inspection_id
+      ? inspectionsById.get(selectedReport.inspection_id) ?? selectedReport.inspection_id
+      : "Unassigned";
+
+    const lines: string[] = [
+      [
+        "Report ID",
+        "Title",
+        "Type",
+        "Status",
+        "Project",
+        "Inspection",
+        "Generated At",
+        "Total Potholes",
+        "Total Volume (m3)",
+        "Total Mass (kg)",
+        "Estimated Cost (USD)",
+      ]
+        .map(escapeCsvCell)
+        .join(","),
+      [
+        selectedReport.id,
+        selectedReport.title,
+        selectedReport.report_type,
+        selectedReport.status,
+        projectName,
+        inspectionName,
+        selectedReport.generated_at ?? selectedReport.created_at,
+        metrics.totalPotholes ?? "",
+        metrics.totalVolumeM3 ?? "",
+        metrics.totalMassKg ?? "",
+        metrics.totalCostUsd ?? "",
+      ]
+        .map(escapeCsvCell)
+        .join(","),
+    ];
+
+    if (lineItems.length > 0) {
+      lines.push("");
+      lines.push(
+        ["Line Item ID", "Material", "Pothole Count", "Volume (m3)", "Mass (kg)", "Estimated Cost (USD)"]
+          .map(escapeCsvCell)
+          .join(",")
+      );
+      for (const item of lineItems) {
+        lines.push(
+          [
+            item.id,
+            item.material,
+            item.potholeCount,
+            item.volumeM3.toFixed(4),
+            item.massKg.toFixed(2),
+            item.estimatedCostUsd.toFixed(2),
+          ]
+            .map(escapeCsvCell)
+            .join(",")
+        );
+      }
+    }
+
+    downloadBlob(
+      lines.join("\n"),
+      `roadsight-report-${selectedReport.id.slice(0, 8)}.csv`,
+      "text/csv;charset=utf-8;"
+    );
+    toast.success("CSV export downloaded", {
+      description: `roadsight-report-${selectedReport.id.slice(0, 8)}.csv`,
+    });
+  };
+
+  const handleExportJson = () => {
+    if (!selectedReport) return;
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      report: selectedReport,
+    };
+    downloadBlob(
+      JSON.stringify(payload, null, 2),
+      `roadsight-report-${selectedReport.id.slice(0, 8)}.json`,
+      "application/json"
+    );
+    toast.success("JSON report payload downloaded");
+  };
+
+  const handlePrintPdf = () => {
+    toast.info("Opening browser Print / Save as PDF dialog...");
+    window.print();
   };
 
   const motionProps = shouldReduceMotion
@@ -153,326 +330,485 @@ export function ReportsWorkspace() {
         transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
-  const renderReportDocument = (report: DemoReportRecord) => (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs font-semibold text-primary">
-              {report.id}
-            </span>
-            <StatusBadge status={report.status} />
-            <StatusBadge status="demo" label="Demo / Sample Data" showIcon={false} />
-          </div>
-          <h2 className="mt-1.5 font-heading text-lg font-semibold text-foreground">
-            {report.title}
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Corridor: {report.corridor} · Generated{" "}
-            <span className="font-mono tabular-nums">
-              {formatDateTime(report.generatedAt)}
-            </span>
-          </p>
-        </div>
-      </div>
-
-      {/* Totals Strip */}
-      <div className="grid grid-cols-2 divide-y divide-border rounded-lg border border-border bg-raised/40 text-xs sm:grid-cols-4 sm:divide-y-0 sm:divide-x">
-        <div className="p-3.5">
-          <span className="block text-xs text-muted-foreground">
-            Sampled Potholes
-          </span>
-          <span className="mt-1 block font-mono text-xl font-semibold tabular-nums text-foreground">
-            {report.potholeCount}
-          </span>
-          <span className="font-mono text-xs text-muted-foreground">
-            {report.verifiedCount} verified
-          </span>
-        </div>
-        <div className="p-3.5">
-          <span className="block text-xs text-muted-foreground">
-            Total Volume
-          </span>
-          <span className="mt-1 block font-mono text-xl font-semibold tabular-nums text-foreground">
-            {report.totalVolumeM3.toFixed(4)} m³
-          </span>
-        </div>
-        <div className="p-3.5">
-          <span className="block text-xs text-muted-foreground">
-            Recommended Mix
-          </span>
-          <span className="mt-1 block font-mono text-xl font-semibold tabular-nums text-foreground">
-            {formatNumber(report.estimatedMassTonnes, 3)} t
-          </span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {report.recommendedMaterial}
-          </span>
-        </div>
-        <div className="p-3.5">
-          <span className="block text-xs text-muted-foreground">
-            Estimated Cost
-          </span>
-          <span className="mt-1 block font-mono text-xl font-semibold tabular-nums text-foreground">
-            {formatCurrency(report.estimatedCostUsd, currency)}
-          </span>
-        </div>
-      </div>
-
-      {/* Executive Summary */}
-      <div className="rounded-lg border border-border bg-raised/30 p-4 text-xs leading-relaxed text-foreground">
-        <span className="block font-heading text-xs font-semibold text-foreground">
-          Executive Engineering Summary
-        </span>
-        <p className="mt-1.5 text-muted-foreground">{report.summaryMarkdown}</p>
-      </div>
-
-      {/* Line Items Table */}
-      <div className="space-y-2.5">
-        <h3 className="font-heading text-xs font-semibold text-foreground">
-          Itemized Repair Schedule ({report.lineItems.length} locations)
-        </h3>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Pothole ID</TableHead>
-              <TableHead>Location</TableHead>
-              <TableHead>Severity</TableHead>
-              <TableHead>Dimensions</TableHead>
-              <TableHead className="text-right">Vol (m³)</TableHead>
-              <TableHead className="text-right">Mass (kg)</TableHead>
-              <TableHead className="text-right">Est. Cost</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {report.lineItems.map((line) => (
-              <TableRow key={line.potholeId}>
-                <TableCell className="font-mono text-xs font-semibold whitespace-nowrap">
-                  {line.potholeId}
-                </TableCell>
-                <TableCell className="max-w-44 truncate">
-                  {line.location}
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={line.severity} />
-                </TableCell>
-                <TableCell className="font-mono text-xs tabular-nums whitespace-nowrap">
-                  {line.dimensions}
-                </TableCell>
-                <TableCell className="text-right font-mono tabular-nums">
-                  {line.volumeM3.toFixed(4)}
-                </TableCell>
-                <TableCell className="text-right font-mono tabular-nums">
-                  {line.materialKg.toFixed(1)}
-                </TableCell>
-                <TableCell className="text-right font-mono font-semibold tabular-nums">
-                  {formatCurrency(line.costUsd, currency)}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
-  );
-
   return (
     <motion.div {...motionProps} className="space-y-6">
-      <div className="print:hidden space-y-6">
-        <PageHeader
-          title="Inspection & Repair Reports"
-          description="Corridor repair briefs, itemized pothole rollups, print-ready PDF views, and CSV exports"
-          badge={<StatusBadge status="demo" label="Demo / Sample Data" />}
-          actions={
-            selectedReport && (
+      <PageHeader
+        eyebrow="Engineering Deliverables"
+        title="Inspection Reports"
+        description="Structured road condition reports stored in PostgreSQL with CSV, JSON, and print-ready PDF exports."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void reportsQuery.refetch()}
+              disabled={reportsQuery.isFetching}
+            >
+              <RefreshCw
+                className={cn(
+                  "size-4",
+                  reportsQuery.isFetching && "animate-spin"
+                )}
+              />
+              Refresh
+            </Button>
+            {selectedReport && (
               <>
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="outline"
                   size="sm"
-                  onClick={() => setPrintModalOpen(true)}
+                  onClick={() => setPreviewOpen(true)}
                 >
-                  <Eye className="size-3.5" aria-hidden="true" />
-                  <span>Print Preview</span>
+                  <FileText className="size-4" />
+                  Print Preview
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => handleExportCsv(selectedReport)}
+                  onClick={handleExportCsv}
                 >
-                  <FileSpreadsheet className="size-3.5" aria-hidden="true" />
-                  <span>Export CSV</span>
+                  <FileSpreadsheet className="size-4" />
+                  Export CSV
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => handleExportJson(selectedReport)}
+                  onClick={handleExportJson}
                 >
-                  <Download className="size-3.5" aria-hidden="true" />
-                  <span>JSON</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={handlePrint}
-                >
-                  <Printer className="size-3.5" aria-hidden="true" />
-                  <span>Print / Save PDF</span>
+                  <Download className="size-4" />
+                  Export JSON
                 </Button>
               </>
-            )
+            )}
+            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+              <DialogTrigger asChild>
+                <Button type="button" variant="primary" size="sm">
+                  <Plus className="size-4" />
+                  Create Report
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-[520px]">
+                <DialogHeader>
+                  <DialogTitle>Create Inspection Report</DialogTitle>
+                  <DialogDescription>
+                    Persist a new engineering report record linked to a project or field inspection.
+                  </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={handleCreateReport} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rep-title">Report Title</Label>
+                    <Input
+                      id="rep-title"
+                      required
+                      placeholder="Q4 Arterial Pothole & Patching Schedule"
+                      value={formTitle}
+                      onChange={(e) => setFormTitle(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="rep-type">Report Type</Label>
+                      <Select value={formType} onValueChange={setFormType}>
+                        <SelectTrigger id="rep-type">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="inspection_summary">Inspection Summary</SelectItem>
+                          <SelectItem value="material_schedule">Material Schedule</SelectItem>
+                          <SelectItem value="corridor_audit">Corridor Audit</SelectItem>
+                          <SelectItem value="cost_estimate">Cost Estimate</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="rep-project">Project (optional)</Label>
+                      <Select value={formProjectId} onValueChange={setFormProjectId}>
+                        <SelectTrigger id="rep-project">
+                          <SelectValue placeholder="None" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Unassigned</SelectItem>
+                          {(projectsQuery.data?.items ?? []).map((proj) => (
+                            <SelectItem key={proj.id} value={proj.id}>
+                              {proj.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rep-inspection">Linked Inspection (optional)</Label>
+                    <Select value={formInspectionId} onValueChange={setFormInspectionId}>
+                      <SelectTrigger id="rep-inspection">
+                        <SelectValue placeholder="None" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">None</SelectItem>
+                        {(inspectionsQuery.data?.items ?? []).map((insp) => (
+                          <SelectItem key={insp.id} value={insp.id}>
+                            {insp.title}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rep-summary">Executive Summary / Notes</Label>
+                    <Textarea
+                      id="rep-summary"
+                      rows={4}
+                      placeholder="Summarize inspected chainage, field verification status, and recommended asphalt patching scope."
+                      value={formSummary}
+                      onChange={(e) => setFormSummary(e.target.value)}
+                    />
+                  </div>
+
+                  <DialogFooter>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      disabled={createReportMutation.isPending}
+                    >
+                      {createReportMutation.isPending ? "Creating..." : "Save Report"}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          </div>
+        }
+      />
+
+      {reportsQuery.isLoading ? (
+        <LoadingState rows={5} />
+      ) : reportsQuery.isError ? (
+        <ErrorState
+          title="Unable to load reports"
+          error={reportsQuery.error}
+          onRetry={() => void reportsQuery.refetch()}
+        />
+      ) : reports.length === 0 ? (
+        <EmptyState
+          icon={FileText}
+          title="No reports recorded"
+          description="No inspection reports exist in the database yet. Create a new engineering report to export CSV, JSON, or print-ready PDF deliverables."
+          action={
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus className="size-4" />
+              Create First Report
+            </Button>
           }
         />
-
-        <DemoDataBanner
-          title="Demo / Sample Data — Report Storage Foundation"
-          description="These engineering summaries use labeled sample corridor telemetry. Client-side CSV (Excel-compatible), JSON, and print-to-PDF exports are operational."
-        />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <Card className="print:hidden lg:col-span-4">
-          <CardHeader>
-            <CardTitle>Report Registry</CardTitle>
-            <CardDescription>
-              Select a corridor summary to preview or export
-            </CardDescription>
-            <div className="mt-2 space-y-2">
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <Input
-                  aria-label="Search reports"
-                  placeholder="Search report ID or title"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Select value={typeFilter} onValueChange={setTypeFilter}>
-                  <SelectTrigger aria-label="Filter by report type">
-                    <SelectValue placeholder="All Types" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Types</SelectItem>
-                    <SelectItem value="corridor_audit">Corridor Audit</SelectItem>
-                    <SelectItem value="material_forecast">
-                      Material Forecast
-                    </SelectItem>
-                    <SelectItem value="inspection_summary">
-                      Inspection Summary
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger aria-label="Filter by report status">
-                    <SelectValue placeholder="All Statuses" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Statuses</SelectItem>
-                    <SelectItem value="finalized">Finalized</SelectItem>
-                    <SelectItem value="draft">Draft</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </CardHeader>
-
-          <CardContent className="space-y-2">
-            {filteredReports.length === 0 ? (
-              <EmptyState
-                icon={FileText}
-                title="No reports match filters"
-                description="Reset filters to view available sample reports."
-                actionLabel="Reset Filters"
-                onAction={resetFilters}
-              />
-            ) : (
-              filteredReports.map((report) => {
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Report Selector List */}
+          <Card className="lg:col-span-4">
+            <CardHeader className="border-b border-border pb-4">
+              <CardTitle>Report Registry ({reports.length})</CardTitle>
+              <CardDescription>Select a stored report to inspect and export</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2 pt-4">
+              {reports.map((report) => {
                 const active = selectedReport?.id === report.id;
+                const projectName = report.project_id
+                  ? projectsById.get(report.project_id)
+                  : undefined;
                 return (
                   <button
                     key={report.id}
                     type="button"
                     onClick={() => setSelectedId(report.id)}
                     className={cn(
-                      "w-full rounded-md border p-3 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "w-full rounded-md border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       active
-                        ? "border-border border-l-2 border-l-accent bg-raised/60"
-                        : "border-border bg-card hover:bg-raised/40"
+                        ? "border-primary bg-primary/5"
+                        : "border-border bg-card hover:bg-muted/40"
                     )}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2">
                       <span className="font-mono text-xs font-semibold text-primary">
-                        {report.id}
+                        {report.id.slice(0, 8)}
                       </span>
                       <StatusBadge status={report.status} />
                     </div>
-                    <p className="mt-1 text-sm font-medium text-foreground">
+                    <div className="mt-1.5 text-sm font-semibold text-foreground">
                       {report.title}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {report.corridor} ·{" "}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
+                      <span>{projectName ?? report.report_type.replace(/_/g, " ")}</span>
                       <span className="font-mono tabular-nums">
-                        {report.potholeCount} potholes
+                        {formatDateTime(report.generated_at ?? report.created_at)}
                       </span>
-                    </p>
+                    </div>
                   </button>
                 );
-              })
-            )}
-          </CardContent>
-        </Card>
+              })}
+            </CardContent>
+          </Card>
 
-        <Card className="lg:col-span-8 border-t-2 border-t-primary print:col-span-12 print:border-0 print:shadow-none">
-          <CardContent className="p-5 sm:p-6">
-            {selectedReport ? (
-              renderReportDocument(selectedReport)
-            ) : (
-              <EmptyState
-                icon={FileText}
-                title="No report selected"
-                description="Select a report from the registry to inspect and export."
-              />
-            )}
-          </CardContent>
-        </Card>
-      </div>
+          {/* Report Document View */}
+          {selectedReport && (
+            <div className="space-y-6 lg:col-span-8">
+              <Card>
+                <CardHeader className="border-b border-border pb-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline" className="font-mono text-[11px]">
+                          {selectedReport.id}
+                        </Badge>
+                        <StatusBadge status={selectedReport.status} />
+                        <Badge variant="secondary" className="text-[11px] capitalize">
+                          {selectedReport.report_type.replace(/_/g, " ")}
+                        </Badge>
+                      </div>
+                      <CardTitle className="mt-2 font-heading text-xl">
+                        {selectedReport.title}
+                      </CardTitle>
+                      <CardDescription className="mt-1">
+                        Created {formatDateTime(selectedReport.created_at)}
+                        {selectedReport.project_id &&
+                          ` · Project: ${projectsById.get(selectedReport.project_id) ?? selectedReport.project_id}`}
+                        {selectedReport.inspection_id &&
+                          ` · Inspection: ${inspectionsById.get(selectedReport.inspection_id) ?? selectedReport.inspection_id}`}
+                      </CardDescription>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={handlePrintPdf}
+                    >
+                      <Printer className="size-4" />
+                      Print / Save PDF
+                    </Button>
+                  </div>
+                </CardHeader>
 
-      <Dialog open={printModalOpen} onOpenChange={setPrintModalOpen}>
-        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Print-Ready Report Preview</DialogTitle>
-            <DialogDescription>
-              Formatted for clean A4/Letter PDF export via browser print
-            </DialogDescription>
-          </DialogHeader>
+                <CardContent className="space-y-6 pt-5">
+                  {/* Summary Metrics (only populated when stored in totals_json) */}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-md border border-border bg-muted/20 p-3">
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <ClipboardCheck className="size-3.5 text-primary" />
+                        Potholes Logged
+                      </div>
+                      <div className="mt-1 font-mono text-lg font-bold tabular-nums">
+                        {metrics.totalPotholes !== null ? metrics.totalPotholes : "—"}
+                      </div>
+                    </div>
+                    <div className="rounded-md border border-border bg-muted/20 p-3">
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Layers className="size-3.5 text-accent-foreground" />
+                        Total Volume
+                      </div>
+                      <div className="mt-1 font-mono text-lg font-bold tabular-nums">
+                        {metrics.totalVolumeM3 !== null
+                          ? `${metrics.totalVolumeM3.toFixed(3)} m³`
+                          : "—"}
+                      </div>
+                    </div>
+                    <div className="rounded-md border border-border bg-muted/20 p-3">
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <CheckCircle2 className="size-3.5 text-primary" />
+                        Material Mass
+                      </div>
+                      <div className="mt-1 font-mono text-lg font-bold tabular-nums">
+                        {metrics.totalMassKg !== null
+                          ? `${metrics.totalMassKg.toLocaleString("en-US", {
+                              maximumFractionDigits: 1,
+                            })} kg`
+                          : "—"}
+                      </div>
+                    </div>
+                    <div className="rounded-md border border-border bg-muted/20 p-3">
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <DollarSign className="size-3.5 text-success" />
+                        Material Cost
+                      </div>
+                      <div className="mt-1 font-mono text-lg font-bold tabular-nums">
+                        {metrics.totalCostUsd !== null
+                          ? formatCurrency(metrics.totalCostUsd)
+                          : "—"}
+                      </div>
+                    </div>
+                  </div>
 
-          {selectedReport && renderReportDocument(selectedReport)}
+                  {/* Executive Summary */}
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Executive Summary
+                    </h3>
+                    <div className="mt-2 whitespace-pre-wrap rounded-md border border-border bg-card p-4 text-sm leading-relaxed text-foreground">
+                      {selectedReport.summary_markdown ||
+                        "No executive summary text recorded for this report."}
+                    </div>
+                  </div>
 
-          <DialogFooter className="print:hidden">
-            {selectedReport && (
+                  {/* AI Narrative (if generated) */}
+                  {selectedReport.ai_narrative && (
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        AI Engineering Narrative
+                      </h3>
+                      <div className="mt-2 whitespace-pre-wrap rounded-md border border-border bg-muted/20 p-4 text-sm leading-relaxed text-foreground">
+                        {selectedReport.ai_narrative}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Line Item Breakdown if present in totals_json */}
+                  <div>
+                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Material & Repair Breakdown
+                    </h3>
+                    {lineItems.length > 0 ? (
+                      <div className="overflow-x-auto rounded-md border border-border">
+                        <Table>
+                          <TableHeader>
+                            <TableRow className="bg-muted/40">
+                              <TableHead>Material</TableHead>
+                              <TableHead className="text-right">Potholes</TableHead>
+                              <TableHead className="text-right">Volume (m³)</TableHead>
+                              <TableHead className="text-right">Mass (kg)</TableHead>
+                              <TableHead className="text-right">Cost</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {lineItems.map((item) => (
+                              <TableRow key={item.id}>
+                                <TableCell className="text-sm font-medium">
+                                  {item.material}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {item.potholeCount}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {item.volumeM3.toFixed(4)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {item.massKg.toFixed(1)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs font-semibold tabular-nums">
+                                  {formatCurrency(item.estimatedCostUsd)}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    ) : (
+                      <div className="rounded-md border border-dashed border-border p-4 text-xs text-muted-foreground">
+                        No structured material line items stored in this report&apos;s{" "}
+                        <span className="font-mono">totals_json</span> payload yet. Run
+                        calculations in Material Estimates or populate line items from an
+                        inspection workflow.
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Print Preview Modal */}
+      {selectedReport && (
+        <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[740px]">
+            <DialogHeader>
+              <DialogTitle>Print Preview — {selectedReport.title}</DialogTitle>
+              <DialogDescription>
+                Report {selectedReport.id} · Generated{" "}
+                {formatDateTime(selectedReport.generated_at ?? selectedReport.created_at)}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 rounded-md border border-border bg-card p-6 text-sm">
+              <div className="flex items-start justify-between border-b border-border pb-4">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    RoadSight AI Engineering Report
+                  </div>
+                  <h2 className="mt-1 font-heading text-lg font-bold">
+                    {selectedReport.title}
+                  </h2>
+                </div>
+                <StatusBadge status={selectedReport.status} />
+              </div>
+
+              <p className="whitespace-pre-wrap leading-relaxed text-foreground">
+                {selectedReport.summary_markdown ||
+                  "No executive summary text recorded for this report."}
+              </p>
+
+              {selectedReport.ai_narrative && (
+                <div className="rounded-md bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
+                  {selectedReport.ai_narrative}
+                </div>
+              )}
+
+              {lineItems.length > 0 && (
+                <div className="overflow-x-auto rounded-md border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Material</TableHead>
+                        <TableHead className="text-right">Count</TableHead>
+                        <TableHead className="text-right">Mass (kg)</TableHead>
+                        <TableHead className="text-right">Cost</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {lineItems.map((item) => (
+                        <TableRow key={item.id}>
+                          <TableCell>{item.material}</TableCell>
+                          <TableCell className="text-right font-mono">
+                            {item.potholeCount}
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {item.massKg.toFixed(1)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono">
+                            {formatCurrency(item.estimatedCostUsd)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+            <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => handleExportCsv(selectedReport)}
+                onClick={() => setPreviewOpen(false)}
               >
-                <FileSpreadsheet className="size-3.5" aria-hidden="true" />
-                <span>Download CSV</span>
+                Close
               </Button>
-            )}
-            <Button type="button" variant="primary" onClick={handlePrint}>
-              <Printer className="size-3.5" aria-hidden="true" />
-              <span>Print / Save as PDF</span>
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <Button type="button" variant="primary" onClick={handlePrintPdf}>
+                <Printer className="size-4" />
+                Print / Save PDF
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </motion.div>
   );
 }
