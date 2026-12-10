@@ -25,12 +25,21 @@ from app.services.cv.stubs import (
     StubPotholeSegmentationService,
     get_cv_service_statuses,
 )
+from app.services.cv.yolo_detector import (
+    CVWeightsInvalidError,
+    CVWeightsMissingError,
+    YOLOInstanceResult,
+    YOLOPipelineRunResult,
+    YOLOPotholeService,
+)
 
 __all__ = [
     "BoundingBox",
     "CVModelNotIntegratedError",
     "CVServiceDescriptor",
     "CVStatusLiteral",
+    "CVWeightsInvalidError",
+    "CVWeightsMissingError",
     "DepthEstimationService",
     "DepthMapResult",
     "DetectionResult",
@@ -47,5 +56,8 @@ __all__ = [
     "StubMeasurementService",
     "StubPotholeDetectionService",
     "StubPotholeSegmentationService",
+    "YOLOInstanceResult",
+    "YOLOPipelineRunResult",
+    "YOLOPotholeService",
     "get_cv_service_statuses",
 ]

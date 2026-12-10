@@ -18,12 +18,14 @@ import {
   Package,
   RefreshCw,
   Ruler,
+  ScanLine,
   Search,
   Sparkles,
   UploadCloud,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { DefectDetectionOverlay } from "@/components/shared/DefectDetectionOverlay";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -63,13 +65,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { resolveBackendMediaUrl } from "@/lib/api/client";
 import {
+  useAiStatusQuery,
   useAnalyzePotholeMutation,
+  useDetectImagePotholesMutation,
   useInspectionDetailQuery,
   useInspectionsQuery,
+  useUploadInspectionMediaMutation,
 } from "@/lib/api/endpoints";
 import type {
+  ImageDetectionResponse,
   InspectionStatus,
   PotholeImageAnalysisResponse,
 } from "@/lib/api/types";
@@ -135,6 +140,9 @@ export function InspectionsWorkspace() {
   const [manualDepthM, setManualDepthM] = React.useState("");
   const [analysisResult, setAnalysisResult] =
     React.useState<PotholeImageAnalysisResponse | null>(null);
+  const [yoloResult, setYoloResult] =
+    React.useState<ImageDetectionResponse | null>(null);
+  const [yoloConfidence, setYoloConfidence] = React.useState(0.25);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -160,8 +168,16 @@ export function InspectionsWorkspace() {
     status: statusFilter === "all" ? undefined : statusFilter,
     search: debouncedSearch || undefined,
   });
+  const aiStatusQuery = useAiStatusQuery();
   const detailQuery = useInspectionDetailQuery(selectedInspectionId);
   const analyzeMutation = useAnalyzePotholeMutation();
+  const uploadMediaMutation = useUploadInspectionMediaMutation();
+  const detectYoloMutation = useDetectImagePotholesMutation();
+
+  const yoloDetectionStatus = aiStatusQuery.data?.cv_services.find(
+    (svc) => svc.name === "PotholeDetectionService"
+  );
+  const yoloWeightsReady = yoloDetectionStatus ? yoloDetectionStatus.ready : true;
 
   const handleFileSelection = (file: File | undefined | null) => {
     setFileError(null);
@@ -175,6 +191,84 @@ export function InspectionsWorkspace() {
     }
     setSelectedFile(file);
     setAnalysisResult(null);
+    setYoloResult(null);
+  };
+
+  const handleYoloOnlyDetect = async () => {
+    if (!selectedFile) {
+      setFileError("Please choose or drop a pothole photograph first.");
+      return;
+    }
+    const msg = validateImageFile(selectedFile);
+    if (msg) {
+      setFileError(msg);
+      return;
+    }
+    setFileError(null);
+    setUploadProgress(0);
+    setYoloResult(null);
+    try {
+      const uploaded = await uploadMediaMutation.mutateAsync({
+        file: selectedFile,
+        metadata: {
+          road_name_snapshot: roadName.trim() || undefined,
+          capture_source: "manual_upload",
+        },
+        onProgress: setUploadProgress,
+      });
+      const detRes = await detectYoloMutation.mutateAsync({
+        imageId: uploaded.image_id,
+        payload: { confidence_threshold: yoloConfidence, force_reprocess: true },
+      });
+      setYoloResult(detRes);
+      setAnalysisResult(null);
+      toast.success(
+        `YOLO detected ${detRes.detected_count} ${detRes.detected_count === 1 ? "pothole" : "potholes"}`,
+        {
+          description: detRes.inference_time_ms
+            ? `Processed in ${detRes.inference_time_ms.toFixed(1)} ms`
+            : undefined,
+        }
+      );
+    } catch (err) {
+      const apiErr =
+        err && typeof err === "object"
+          ? (err as { message?: string; details?: Record<string, unknown> })
+          : {};
+      const message = apiErr.message || "YOLO detection could not run on this image.";
+      setFileError(message);
+      toast.error("YOLO detection unavailable", { description: message });
+    }
+  };
+
+  const handleDetectExistingImage = async (
+    imageId: string,
+    forceReprocess = false
+  ) => {
+    try {
+      const res = await detectYoloMutation.mutateAsync({
+        imageId,
+        payload: {
+          confidence_threshold: yoloConfidence,
+          force_reprocess: forceReprocess,
+        },
+      });
+      setYoloResult(res);
+      toast.success(
+        res.reused_existing
+          ? `Loaded ${res.detected_count} existing YOLO detections`
+          : `YOLO detected ${res.detected_count} ${res.detected_count === 1 ? "pothole" : "potholes"}`
+      );
+      void detailQuery.refetch();
+    } catch (err) {
+      const apiErr =
+        err && typeof err === "object"
+          ? (err as { message?: string })
+          : {};
+      toast.error("YOLO detection failed", {
+        description: apiErr.message || "Check model weight configuration.",
+      });
+    }
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
@@ -266,8 +360,6 @@ export function InspectionsWorkspace() {
         animate: { opacity: 1, y: 0 },
         transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
-
-  const resolvedResultImg = resolveBackendMediaUrl(analysisResult?.image_url);
 
   return (
     <motion.div {...motionProps} className="space-y-6">
@@ -575,29 +667,105 @@ export function InspectionsWorkspace() {
                 )}
               </div>
 
-              {analyzeMutation.isPending && (
+              {(analyzeMutation.isPending ||
+                uploadMediaMutation.isPending ||
+                detectYoloMutation.isPending) && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Uploading &amp; analyzing pothole photo...</span>
+                    <span>
+                      {detectYoloMutation.isPending
+                        ? "Running YOLO pothole detection & segmentation..."
+                        : "Uploading & analyzing pothole photo..."}
+                    </span>
                     <span className="font-mono tabular-nums">{uploadProgress}%</span>
                   </div>
-                  <Progress value={Math.max(uploadProgress, 25)} />
+                  <Progress
+                    value={
+                      detectYoloMutation.isPending ? 80 : Math.max(uploadProgress, 25)
+                    }
+                  />
                 </div>
               )}
 
-              <Button
-                type="submit"
-                variant="primary"
-                className="w-full"
-                disabled={analyzeMutation.isPending || !selectedFile}
-              >
-                <Sparkles className="size-4" aria-hidden="true" />
-                <span>
-                  {analyzeMutation.isPending
-                    ? "Analyzing & Calculating Materials..."
-                    : "Analyze Photo & Calculate Materials"}
-                </span>
-              </Button>
+              <div className="space-y-1.5 rounded-md border border-border bg-raised/20 px-3 py-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="yolo-conf" className="text-xs">
+                    YOLO Confidence Threshold
+                  </Label>
+                  <span className="font-mono text-muted-foreground tabular-nums">
+                    {Math.round(yoloConfidence * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="yolo-conf"
+                  type="range"
+                  min={0.1}
+                  max={0.85}
+                  step={0.05}
+                  value={yoloConfidence}
+                  onChange={(e) => setYoloConfidence(Number(e.target.value))}
+                  className="w-full accent-primary"
+                />
+              </div>
+
+              {!yoloWeightsReady && (
+                <Alert variant="warning">
+                  <AlertTriangle className="size-4" />
+                  <AlertTitle>YOLO Model Weights Not Configured</AlertTitle>
+                  <AlertDescription>
+                    Standalone YOLO detection requires fine-tuned weights at{" "}
+                    <code className="font-mono text-[11px]">
+                      backend/storage/models/pothole-seg.pt
+                    </code>
+                    . Use <strong>Analyze &amp; Estimate kg</strong> to run Vision AI +
+                    material calculation right now, or place trained pothole weights first.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  className="w-full"
+                  disabled={
+                    analyzeMutation.isPending ||
+                    uploadMediaMutation.isPending ||
+                    detectYoloMutation.isPending ||
+                    !selectedFile
+                  }
+                >
+                  <Sparkles className="size-4" aria-hidden="true" />
+                  <span>
+                    {analyzeMutation.isPending
+                      ? "Analyzing..."
+                      : "Analyze & Estimate kg"}
+                  </span>
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={
+                    !yoloWeightsReady ||
+                    analyzeMutation.isPending ||
+                    uploadMediaMutation.isPending ||
+                    detectYoloMutation.isPending ||
+                    !selectedFile
+                  }
+                  onClick={() => void handleYoloOnlyDetect()}
+                >
+                  <ScanLine className="size-4" aria-hidden="true" />
+                  <span>
+                    {detectYoloMutation.isPending
+                      ? "Detecting..."
+                      : !yoloWeightsReady
+                        ? "YOLO Weights Needed"
+                        : "Run YOLO Detection"}
+                  </span>
+                </Button>
+              </div>
             </form>
           </CardContent>
         </Card>
@@ -611,23 +779,135 @@ export function InspectionsWorkspace() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {!analysisResult ? (
+            {!analysisResult && !yoloResult ? (
               <EmptyState
                 icon={Camera}
                 title="Ready to inspect a road photo"
-                description="Upload a pothole photograph on the left to detect the defect, estimate dimensions, calculate repair material weight in kilograms, and generate a full report."
+                description="Upload a pothole photograph on the left to run YOLO detection & segmentation masks, or estimate dimensions, repair material weight in kilograms, and generate a full report."
               />
-            ) : (
+            ) : yoloResult ? (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-raised/20 px-3.5 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={yoloResult.detection_status} />
+                    <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
+                      {yoloResult.detected_count}{" "}
+                      {yoloResult.detected_count === 1 ? "pothole" : "potholes"} detected
+                    </Badge>
+                    {yoloResult.model_name && (
+                      <Badge variant="outline" className="font-mono text-[11px]">
+                        {yoloResult.model_name}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {yoloResult.inference_time_ms != null && (
+                      <span>{yoloResult.inference_time_ms.toFixed(1)} ms</span>
+                    )}
+                    {yoloResult.image_width_px && yoloResult.image_height_px && (
+                      <span>
+                        · {yoloResult.image_width_px}×{yoloResult.image_height_px} px
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {yoloResult.error_message && (
+                  <Alert variant="warning">
+                    <AlertTriangle className="size-4" />
+                    <AlertTitle>Detection Status Notice</AlertTitle>
+                    <AlertDescription>{yoloResult.error_message}</AlertDescription>
+                  </Alert>
+                )}
+
+                <DefectDetectionOverlay
+                  originalImageUrl={yoloResult.original_image_url}
+                  annotatedImageUrl={yoloResult.annotated_image_url}
+                  detections={yoloResult.detections}
+                  alt="YOLO pothole detection & segmentation result"
+                />
+
+                {yoloResult.detections.length > 0 ? (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Detected Potholes &amp; Segmentation Masks ({yoloResult.detections.length})
+                    </h3>
+                    <div className="overflow-x-auto rounded-md border border-border">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-muted/40">
+                            <TableHead>#</TableHead>
+                            <TableHead>Label &amp; Triage</TableHead>
+                            <TableHead className="text-right">Confidence</TableHead>
+                            <TableHead className="text-right">Mask Area</TableHead>
+                            <TableHead className="text-right">Bounding Box</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {yoloResult.detections.map((det) => (
+                            <TableRow key={det.pothole_id}>
+                              <TableCell className="font-mono text-xs">#{det.index}</TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-2">
+                                  <span className="font-medium capitalize text-foreground">
+                                    {det.label.replace(/_/g, " ")}
+                                  </span>
+                                  <StatusBadge status={det.severity} />
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-xs font-semibold tabular-nums">
+                                {det.confidence_score != null
+                                  ? `${Math.round(det.confidence_score * 100)}%`
+                                  : "—"}
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-xs tabular-nums">
+                                {det.has_mask && det.segmentation_polygon_json?.area_px
+                                  ? `${Math.round(det.segmentation_polygon_json.area_px)} px (${(det.segmentation_polygon_json.image_coverage_pct ?? 0).toFixed(1)}%)`
+                                  : "Box only"}
+                              </TableCell>
+                              <TableCell className="text-right font-mono text-[11px] text-muted-foreground tabular-nums">
+                                {det.bbox_json?.x_min_px != null
+                                  ? `[${Math.round(det.bbox_json.x_min_px)}, ${Math.round(det.bbox_json.y_min_px ?? 0)}, ${Math.round(det.bbox_json.x_max_px ?? 0)}, ${Math.round(det.bbox_json.y_max_px ?? 0)}]`
+                                  : "—"}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                ) : (
+                  <Alert variant="info">
+                    <CheckCircle2 className="size-4" />
+                    <AlertTitle>No Potholes Detected Above Threshold</AlertTitle>
+                    <AlertDescription>
+                      YOLO processed the image and found 0 pothole instances above{" "}
+                      {Math.round(yoloConfidence * 100)}% confidence.
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button asChild variant="primary" size="sm">
+                    <Link href="/potholes">
+                      <AlertTriangle className="size-4" aria-hidden="true" />
+                      <span>Review in Potholes Log</span>
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+            ) : analysisResult ? (
               <div className="space-y-5">
                 <div className="flex flex-col gap-4 rounded-lg border border-border bg-raised/30 p-4 sm:flex-row">
-                  {resolvedResultImg && (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={resolvedResultImg}
+                  <div className="w-full sm:w-56 shrink-0">
+                    <DefectDetectionOverlay
+                      originalImageUrl={analysisResult.image_url}
+                      annotatedImageUrl={analysisResult.annotated_image_url}
+                      detections={analysisResult.yolo_detections ?? []}
                       alt="Analyzed road pothole"
-                      className="h-32 w-full rounded-md border border-border object-cover sm:w-44 shrink-0"
+                      compact
                     />
-                  )}
+                  </div>
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge
@@ -644,6 +924,14 @@ export function InspectionsWorkspace() {
                       <span className="font-mono text-xs text-muted-foreground tabular-nums">
                         {Math.round(analysisResult.confidence_score * 100)}% confidence
                       </span>
+                      {analysisResult.yolo_status && (
+                        <Badge variant="outline" className="font-mono text-[11px]">
+                          YOLO:{" "}
+                          {analysisResult.yolo_status === "completed"
+                            ? `${analysisResult.yolo_detected_count ?? 0} detected`
+                            : analysisResult.yolo_status.replace(/_/g, " ")}
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-sm leading-relaxed text-foreground">
                       {analysisResult.condition_summary}
@@ -892,7 +1180,7 @@ export function InspectionsWorkspace() {
                   </>
                 )}
 
-                {!analysisResult.pothole_detected && (
+                {analysisResult && !analysisResult.pothole_detected && (
                   <Alert variant="info">
                     <CheckCircle2 className="size-4" />
                     <AlertTitle>No Pothole Found</AlertTitle>
@@ -902,7 +1190,7 @@ export function InspectionsWorkspace() {
                   </Alert>
                 )}
               </div>
-            )}
+            ) : null}
           </CardContent>
         </Card>
       </div>
@@ -1105,32 +1393,72 @@ export function InspectionsWorkspace() {
                   Uploaded Media ({detailQuery.data.images.length})
                 </h4>
                 <div className="space-y-3">
-                  {detailQuery.data.images.map((img) => {
-                    const url = resolveBackendMediaUrl(img.download_url_hint);
-                    return (
-                      <div
-                        key={img.id}
-                        className="overflow-hidden rounded-md border border-border bg-card"
-                      >
-                        {url && img.media_type === "image" && (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img
-                            src={url}
-                            alt={img.original_filename}
-                            className="max-h-56 w-full object-cover"
-                          />
-                        )}
-                        <div className="flex items-center justify-between px-3 py-2 text-xs">
-                          <span className="truncate font-medium">
-                            {img.original_filename}
-                          </span>
+                  {detailQuery.data.images.map((img) => (
+                    <div
+                      key={img.id}
+                      className="space-y-2.5 rounded-md border border-border bg-card p-3"
+                    >
+                      {img.media_type === "image" && (
+                        <DefectDetectionOverlay
+                          originalImageUrl={img.download_url_hint}
+                          annotatedImageUrl={img.annotated_image_url}
+                          detections={[]}
+                          alt={img.original_filename}
+                          compact
+                        />
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="truncate font-medium">
+                          {img.original_filename}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {img.detection_status && (
+                            <StatusBadge status={img.detection_status} />
+                          )}
                           <span className="font-mono text-muted-foreground">
                             {formatBytes(img.file_size_bytes)}
                           </span>
                         </div>
                       </div>
-                    );
-                  })}
+                      {img.detection_error && (
+                        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                          {img.detection_error}
+                        </p>
+                      )}
+                      {img.media_type === "image" && (
+                        <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                          <span className="font-mono">
+                            {img.detected_count ?? 0} detected
+                            {img.inference_time_ms != null
+                              ? ` · ${img.inference_time_ms.toFixed(1)} ms`
+                              : ""}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2.5 text-xs"
+                            disabled={!yoloWeightsReady || detectYoloMutation.isPending}
+                            onClick={() =>
+                              void handleDetectExistingImage(
+                                img.id,
+                                img.detection_status === "completed"
+                              )
+                            }
+                          >
+                            <ScanLine className="size-3.5" aria-hidden="true" />
+                            <span>
+                              {!yoloWeightsReady
+                                ? "YOLO Weights Needed"
+                                : img.detection_status === "completed"
+                                  ? "Re-run YOLO"
+                                  : "Run YOLO Detection"}
+                            </span>
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               </div>
 

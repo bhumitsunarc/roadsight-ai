@@ -16,6 +16,8 @@ import type {
   GenericListResponse,
   HealthResponse,
   IDResponse,
+  ImageDetectionRequest,
+  ImageDetectionResponse,
   InspectionCreateRequest,
   InspectionDetailResponse,
   InspectionListParams,
@@ -48,6 +50,7 @@ export const queryKeys = {
   inspections: (params?: InspectionListParams) =>
     ["inspections", params ?? {}] as const,
   inspectionDetail: (id: string) => ["inspections", id] as const,
+  imageDetections: (imageId: string) => ["inspections", "images", imageId, "detections"] as const,
   projects: (page = 1, pageSize = 50) => ["projects", page, pageSize] as const,
   roads: (page = 1, pageSize = 100) => ["roads", page, pageSize] as const,
   potholes: (params?: { page?: number; page_size?: number; severity?: string }) =>
@@ -164,6 +167,26 @@ export async function sendChatMessage(
   payload: ChatRequest
 ): Promise<ChatResponse> {
   const { data } = await apiClient.post<ChatResponse>("/chat", payload);
+  return data;
+}
+
+export async function fetchImageDetections(
+  imageId: string
+): Promise<ImageDetectionResponse> {
+  const { data } = await apiClient.get<ImageDetectionResponse>(
+    `/inspections/images/${imageId}/detections`
+  );
+  return data;
+}
+
+export async function triggerImageDetection(params: {
+  imageId: string;
+  payload?: ImageDetectionRequest;
+}): Promise<ImageDetectionResponse> {
+  const { data } = await apiClient.post<ImageDetectionResponse>(
+    `/inspections/images/${params.imageId}/detect`,
+    params.payload ?? {}
+  );
   return data;
 }
 
@@ -616,6 +639,38 @@ export function useVerifyPotholeMeasurementMutation() {
       queryClient.invalidateQueries({ queryKey: ["potholes"] });
       queryClient.invalidateQueries({ queryKey: ["reports"] });
       queryClient.invalidateQueries({ queryKey: ["measurements"] });
+    },
+  });
+}
+
+export function useImageDetectionsQuery(
+  imageId: string | null,
+  options?: Omit<
+    UseQueryOptions<ImageDetectionResponse, ApiError>,
+    "queryKey" | "queryFn"
+  >
+) {
+  return useQuery<ImageDetectionResponse, ApiError>({
+    queryKey: queryKeys.imageDetections(imageId ?? ""),
+    queryFn: () => fetchImageDetections(imageId ?? ""),
+    enabled: Boolean(imageId),
+    retry: 1,
+    ...options,
+  });
+}
+
+export function useDetectImagePotholesMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    ImageDetectionResponse,
+    ApiError,
+    { imageId: string; payload?: ImageDetectionRequest }
+  >({
+    mutationFn: triggerImageDetection,
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.imageDetections(data.image_id) });
+      queryClient.invalidateQueries({ queryKey: ["inspections"] });
+      queryClient.invalidateQueries({ queryKey: ["potholes"] });
     },
   });
 }

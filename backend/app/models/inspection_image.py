@@ -6,7 +6,16 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -49,6 +58,19 @@ class InspectionImage(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         String(32), default="uncalibrated", nullable=False
     )
     exif_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSONDict(), nullable=True)
+
+    # CV Detection & Annotated Image Metadata (annotated binaries live in StorageBackend)
+    annotated_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    detection_status: Mapped[str] = mapped_column(
+        String(32), default="pending", nullable=False, index=True
+    )
+    detection_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cv_model_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    inference_time_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    detected_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_detected_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     inspection: Mapped[Inspection] = relationship(back_populates="images")
     potholes: Mapped[list[Pothole]] = relationship(back_populates="image")

@@ -6,7 +6,12 @@ import platform
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_app_settings, get_gemini_service, get_rag_pipeline
+from app.api.deps import (
+    get_app_settings,
+    get_gemini_service,
+    get_rag_pipeline,
+    get_yolo_service,
+)
 from app.core.config import Settings
 from app.core.constants import ALLOWED_IMAGE_MIME_TYPES, ALLOWED_VIDEO_MIME_TYPES
 from app.db.session import _detect_dialect
@@ -17,6 +22,7 @@ from app.schemas.health import (
     SystemInfoResponse,
 )
 from app.services.ai import GeminiService
+from app.services.cv import YOLOPotholeService
 from app.services.rag import RAGPipeline
 
 router = APIRouter(tags=["System"])
@@ -31,6 +37,7 @@ def get_system_info(
     settings: Settings = Depends(get_app_settings),
     gemini_service: GeminiService = Depends(get_gemini_service),
     rag_pipeline: RAGPipeline = Depends(get_rag_pipeline),
+    yolo_service: YOLOPotholeService = Depends(get_yolo_service),
 ) -> SystemInfoResponse:
     """Return active backend capabilities, upload limits, DB dialect, and AI/CV mode flags."""
     rag_summary = rag_pipeline.status_summary()
@@ -39,6 +46,8 @@ def get_system_info(
         if rag_summary.get("status") == "architecture_ready"
         else "unconfigured"
     )
+    yolo_ready = yolo_service.is_ultralytics_installed() and yolo_service.is_weights_available()
+    cv_state = "operational" if yolo_ready else "stub"
     return SystemInfoResponse(
         app_name=settings.APP_NAME,
         version=settings.APP_VERSION,
@@ -55,8 +64,8 @@ def get_system_info(
             dialect=_detect_dialect(settings.DATABASE_URL),
         ),
         features=SystemFeaturesInfo(
-            cv_detection="stub",
-            cv_segmentation="stub",
+            cv_detection=cv_state,
+            cv_segmentation=cv_state,
             depth_estimation="stub",
             gemini_llm="configured" if gemini_service.is_configured() else "unconfigured",
             rag_pipeline=rag_status,

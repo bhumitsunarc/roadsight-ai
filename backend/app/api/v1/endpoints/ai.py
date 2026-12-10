@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_agent_orchestrator, get_gemini_service, get_rag_pipeline
+from app.api.deps import (
+    get_agent_orchestrator,
+    get_gemini_service,
+    get_rag_pipeline,
+    get_yolo_service,
+)
 from app.schemas.ai import (
     AgentStatusInfo,
     AIStatusResponse,
@@ -14,7 +19,7 @@ from app.schemas.ai import (
 )
 from app.services.agents import AgentOrchestrator
 from app.services.ai import GeminiService
-from app.services.cv import get_cv_service_statuses
+from app.services.cv import YOLOPotholeService, get_cv_service_statuses
 from app.services.rag import RAGPipeline
 
 router = APIRouter(prefix="/ai", tags=["AI & CV"])
@@ -29,8 +34,9 @@ def get_ai_status(
     gemini_service: GeminiService = Depends(get_gemini_service),
     orchestrator: AgentOrchestrator = Depends(get_agent_orchestrator),
     rag_pipeline: RAGPipeline = Depends(get_rag_pipeline),
+    yolo_service: YOLOPotholeService = Depends(get_yolo_service),
 ) -> AIStatusResponse:
-    """Return honest capability statuses across Gemini, CV stubs, 3 agents, and RAG."""
+    """Return honest capability statuses across Gemini, CV services, 3 agents, and RAG."""
     configured = gemini_service.is_configured()
     rag_summary = rag_pipeline.status_summary()
 
@@ -43,7 +49,8 @@ def get_ai_status(
             rate_limit_rpm=gemini_service.rate_limit_rpm,
         ),
         cv_services=[
-            CVServiceStatusInfo.model_validate(item) for item in get_cv_service_statuses()
+            CVServiceStatusInfo.model_validate(item)
+            for item in get_cv_service_statuses(yolo_service=yolo_service)
         ],
         agents=[
             AgentStatusInfo.model_validate(item) for item in orchestrator.describe_agents()

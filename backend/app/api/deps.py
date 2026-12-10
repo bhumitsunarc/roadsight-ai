@@ -14,6 +14,7 @@ from app.core.exceptions import DatabaseUnavailableError
 from app.db.session import get_session_factory
 from app.services.agents import AgentOrchestrator
 from app.services.ai import GeminiService, VisionAnalysisService
+from app.services.cv import YOLOPotholeService
 from app.services.estimation import MaterialEstimationEngine
 from app.services.rag import GeminiEmbeddingProvider, RAGPipeline
 from app.storage import StorageBackend, get_storage_backend
@@ -21,15 +22,19 @@ from app.storage import StorageBackend, get_storage_backend
 _service_lock = threading.Lock()
 _cached_gemini_key: tuple[str, str, int] | None = None
 _cached_gemini_service: GeminiService | None = None
+_cached_yolo_key: tuple[str, str, str] | None = None
+_cached_yolo_service: YOLOPotholeService | None = None
 _estimation_engine: MaterialEstimationEngine | None = None
 
 
 def reset_ai_service_cache() -> None:
     """Clear cached AI service instances (helpful for isolated tests)."""
-    global _cached_gemini_key, _cached_gemini_service
+    global _cached_gemini_key, _cached_gemini_service, _cached_yolo_key, _cached_yolo_service
     with _service_lock:
         _cached_gemini_key = None
         _cached_gemini_service = None
+        _cached_yolo_key = None
+        _cached_yolo_service = None
 
 
 def get_app_settings() -> Settings:
@@ -109,6 +114,23 @@ def get_vision_service(
 ) -> VisionAnalysisService:
     """Return VisionAnalysisService for Gemini and OpenAI-compatible vision APIs."""
     return VisionAnalysisService(settings=settings, gemini_service=gemini_service)
+
+
+def get_yolo_service(
+    settings: Settings = Depends(get_app_settings),
+) -> YOLOPotholeService:
+    """Return cached YOLOPotholeService keyed by model weights path and device."""
+    global _cached_yolo_key, _cached_yolo_service
+    cache_key = (
+        settings.YOLO_MODEL_PATH.strip(),
+        settings.YOLO_MODEL_NAME.strip(),
+        settings.YOLO_DEVICE.strip(),
+    )
+    with _service_lock:
+        if _cached_yolo_service is None or _cached_yolo_key != cache_key:
+            _cached_yolo_service = YOLOPotholeService(settings=settings)
+            _cached_yolo_key = cache_key
+        return _cached_yolo_service
 
 
 def get_agent_orchestrator(

@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { DefectDetectionOverlay } from "@/components/shared/DefectDetectionOverlay";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -63,7 +64,11 @@ import {
   useUpdatePotholeMutation,
   useVerifyPotholeMeasurementMutation,
 } from "@/lib/api/endpoints";
-import type { AnalyzedMaterialItem, PotholeRecord } from "@/lib/api/types";
+import type {
+  AnalyzedMaterialItem,
+  DetectedPotholeItem,
+  PotholeRecord,
+} from "@/lib/api/types";
 import { cn, formatCurrency, formatDateTime } from "@/lib/utils";
 
 function extractMaterialsFromPothole(p: PotholeRecord): {
@@ -197,6 +202,31 @@ export function PotholesWorkspace() {
       null
     );
   }, [filteredPotholes, selectedId]);
+
+  const selectedDetectionItems: DetectedPotholeItem[] = React.useMemo(() => {
+    if (!selectedPothole) return [];
+    const sameImage = selectedPothole.image_id
+      ? (potholesQuery.data?.items ?? []).filter(
+          (p) =>
+            p.image_id === selectedPothole.image_id &&
+            (Boolean(p.bbox_json) || Boolean(p.segmentation_polygon_json))
+        )
+      : [selectedPothole];
+    const sourceRows = sameImage.length > 0 ? sameImage : [selectedPothole];
+    return sourceRows
+      .filter((p) => Boolean(p.bbox_json) || Boolean(p.segmentation_polygon_json))
+      .map((p, idx) => ({
+        pothole_id: p.id,
+        index: p.detection_index ?? idx + 1,
+        label: p.label,
+        severity: p.severity,
+        confidence_score: p.confidence_score,
+        detection_source: p.detection_source,
+        bbox_json: p.bbox_json,
+        segmentation_polygon_json: p.segmentation_polygon_json,
+        has_mask: Boolean(p.segmentation_polygon_json?.polygon_normalized?.length),
+      }));
+  }, [selectedPothole, potholesQuery.data]);
 
   const handleStatusChange = async (potholeId: string, nextStatus: string) => {
     try {
@@ -440,21 +470,25 @@ export function PotholesWorkspace() {
           </CardHeader>
 
           <CardContent className="grid grid-cols-1 gap-6 pt-5 lg:grid-cols-12">
-            {/* Uploaded Pothole Image */}
+            {/* Uploaded / Annotated Pothole Image & Segmentation Overlay */}
             <div className="lg:col-span-5">
-              {resolveBackendMediaUrl(selectedPothole.image_url) ? (
-                <div className="overflow-hidden rounded-lg border border-border bg-muted/20">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={resolveBackendMediaUrl(selectedPothole.image_url) ?? ""}
-                    alt={selectedPothole.road_name || "Logged pothole photograph"}
-                    className="h-64 w-full object-cover"
-                  />
-                </div>
-              ) : (
-                <div className="flex h-64 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 text-xs text-muted-foreground">
-                  <Camera className="mb-2 size-6" />
-                  No photo attached to this log entry
+              <DefectDetectionOverlay
+                originalImageUrl={selectedPothole.image_url}
+                annotatedImageUrl={selectedPothole.annotated_image_url}
+                detections={selectedDetectionItems}
+                alt={selectedPothole.road_name || "Logged pothole photograph"}
+              />
+              {selectedPothole.detection_source && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  <span className="font-mono">
+                    Source: {selectedPothole.detection_source}
+                  </span>
+                  {selectedPothole.segmentation_polygon_json?.image_coverage_pct != null && (
+                    <span className="font-mono">
+                      · Mask coverage:{" "}
+                      {selectedPothole.segmentation_polygon_json.image_coverage_pct.toFixed(1)}%
+                    </span>
+                  )}
                 </div>
               )}
               {selectedPothole.notes && (

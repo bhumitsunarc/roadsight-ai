@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -60,6 +60,7 @@ class Pothole(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     severity: Mapped[str] = mapped_column(String(32), default="medium", nullable=False, index=True)
     confidence_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     detection_source: Mapped[str] = mapped_column(String(64), default="manual", nullable=False)
+    detection_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     bbox_json: Mapped[dict[str, Any] | None] = mapped_column(JSONDict(), nullable=True)
     segmentation_polygon_json: Mapped[list[Any] | dict[str, Any] | None] = mapped_column(
         JSONDict(), nullable=True

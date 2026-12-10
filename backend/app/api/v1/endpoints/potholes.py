@@ -93,6 +93,11 @@ def _serialize_pothole(p: Pothole) -> dict[str, Any]:
         if p.image_id is not None
         else None
     )
+    data["annotated_image_url"] = (
+        f"/api/v1/inspections/images/{p.image_id}/annotated"
+        if p.image_id is not None and p.image is not None and p.image.annotated_storage_key
+        else None
+    )
     data["road_name"] = (
         (p.inspection.road_name_snapshot or p.inspection.title)
         if p.inspection is not None
@@ -141,6 +146,7 @@ def list_potholes(
     """List potholes with optional severity filter, measurements, estimates, and pagination."""
     query = select(Pothole).options(
         selectinload(Pothole.inspection),
+        selectinload(Pothole.image),
         selectinload(Pothole.measurements),
         selectinload(Pothole.estimates),
     )

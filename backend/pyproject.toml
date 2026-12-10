@@ -22,6 +22,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+cv = [
+  "ultralytics>=8.3.0,<9.0.0",
+  "opencv-python-headless>=4.10.0,<5.0.0",
+  "pillow>=10.4.0,<12.0.0",
+  "numpy>=1.26.0,<3.0.0",
+]
 rag = [
   "pypdf>=5.0.0,<6.0.0",
   "python-docx>=1.1.0,<2.0.0",

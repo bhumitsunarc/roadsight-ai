@@ -46,6 +46,18 @@ def _ensure_sqlite_additive_columns(engine: Engine) -> None:
             ("is_manually_verified", "BOOLEAN NOT NULL DEFAULT 0"),
             ("assumptions_json", "TEXT"),
         ],
+        "inspection_images": [
+            ("annotated_storage_key", "VARCHAR(512)"),
+            ("detection_status", "VARCHAR(32) NOT NULL DEFAULT 'pending'"),
+            ("detection_error", "TEXT"),
+            ("cv_model_name", "VARCHAR(120)"),
+            ("inference_time_ms", "FLOAT"),
+            ("detected_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("last_detected_at", "DATETIME"),
+        ],
+        "potholes": [
+            ("detection_index", "INTEGER"),
+        ],
     }
 
     with engine.begin() as conn:

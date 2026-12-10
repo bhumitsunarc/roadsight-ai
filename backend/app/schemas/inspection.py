@@ -36,6 +36,13 @@ class InspectionImageRead(ORMBaseSchema):
     longitude: float | None = None
     captured_at: datetime | None = None
     calibration_status: str = "uncalibrated"
+    annotated_image_url: str | None = None
+    detection_status: str = "pending"
+    detection_error: str | None = None
+    cv_model_name: str | None = None
+    inference_time_ms: float | None = None
+    detected_count: int = 0
+    last_detected_at: datetime | None = None
     created_at: datetime
 
 
@@ -50,6 +57,7 @@ class PotholeSummary(ORMBaseSchema):
     severity: str
     confidence_score: float | None = None
     detection_source: str
+    detection_index: int | None = None
     bbox_json: dict[str, Any] | None = None
     segmentation_polygon_json: list[Any] | dict[str, Any] | None = None
     latitude: float | None = None
@@ -217,6 +225,47 @@ class RagCitationSummary(BaseModel):
     score: float = Field(ge=0.0, le=1.0)
 
 
+class DetectedPotholeItem(BaseModel):
+    """Serialized pothole detection and segmentation polygon returned by YOLO."""
+
+    pothole_id: UUID
+    index: int = Field(ge=1)
+    label: str
+    severity: str
+    confidence_score: float | None = None
+    detection_source: str
+    bbox_json: dict[str, Any] | None = None
+    segmentation_polygon_json: list[Any] | dict[str, Any] | None = None
+    has_mask: bool = False
+
+
+class ImageDetectionRequest(BaseModel):
+    """Optional overrides when triggering YOLO detection/segmentation on an image."""
+
+    confidence_threshold: float | None = Field(default=None, ge=0.05, le=0.99)
+    iou_threshold: float | None = Field(default=None, ge=0.05, le=0.95)
+    force_reprocess: bool = False
+
+
+class ImageDetectionResponse(BaseModel):
+    """Detection status, annotated image URL, and multi-pothole results for an image."""
+
+    inspection_id: UUID
+    image_id: UUID
+    detection_status: str
+    error_message: str | None = None
+    reused_existing: bool = False
+    original_image_url: str
+    annotated_image_url: str | None = None
+    model_name: str | None = None
+    device: str | None = None
+    inference_time_ms: float | None = None
+    image_width_px: int | None = None
+    image_height_px: int | None = None
+    detected_count: int = 0
+    detections: list[DetectedPotholeItem] = Field(default_factory=list)
+
+
 class PotholeImageAnalysisResponse(BaseModel):
     """Output of photo upload -> RAG lookup -> Vision AI -> material calc -> log & report."""
 
@@ -248,4 +297,8 @@ class PotholeImageAnalysisResponse(BaseModel):
     rag_context_used: bool = False
     rag_citations: list[RagCitationSummary] = Field(default_factory=list)
     model_used: str | None = None
+    annotated_image_url: str | None = None
+    yolo_status: str | None = None
+    yolo_detected_count: int | None = None
+    yolo_detections: list[DetectedPotholeItem] = Field(default_factory=list)
 

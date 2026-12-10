@@ -40,6 +40,7 @@ export type SemanticStatus =
   | "pending"
   | "draft"
   | "not_integrated"
+  | "weights_missing"
   | "unconfigured"
   | "unreachable"
   | "disabled";
@@ -79,6 +80,12 @@ const STATUS_MAP: Record<string, StatusMeta> = {
     label: "Uncalibrated",
     classes:
       "bg-orange-50 text-orange-800 border-orange-200 dark:bg-orange-950/60 dark:text-orange-200 dark:border-orange-900",
+    Icon: AlertTriangle,
+  },
+  weights_missing: {
+    label: "Weights Missing",
+    classes:
+      "bg-amber-50 text-amber-900 border-amber-200 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-900",
     Icon: AlertTriangle,
   },
   open: {

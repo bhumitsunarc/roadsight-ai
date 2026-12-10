@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from app.core.exceptions import AppException, ErrorCode
 from app.services.cv.interfaces import (
     BoundingBox,
@@ -209,8 +211,19 @@ class DeterministicMaterialEstimationService(MaterialEstimationService):
         )
 
 
-def get_cv_service_statuses() -> list[dict[str, object]]:
+def get_cv_service_statuses(yolo_service: Any | None = None) -> list[dict[str, object]]:
     """Return status descriptors for all 5 CV service interfaces."""
+    if yolo_service is not None:
+        yolo_desc = yolo_service.describe().model_dump()
+        det_desc = {**yolo_desc, "name": "PotholeDetectionService"}
+        seg_desc = {**yolo_desc, "name": "PotholeSegmentationService"}
+        remaining = [
+            StubDepthEstimationService().describe().model_dump(),
+            StubMeasurementService().describe().model_dump(),
+            DeterministicMaterialEstimationService().describe().model_dump(),
+        ]
+        return [det_desc, seg_desc, *remaining]
+
     services = [
         StubPotholeDetectionService(),
         StubPotholeSegmentationService(),

@@ -140,7 +140,69 @@ export interface InspectionImageRead {
   height_px: number | null;
   duration_seconds?: number | null;
   calibration_status?: string;
+  annotated_image_url?: string | null;
+  detection_status?: string;
+  detection_error?: string | null;
+  cv_model_name?: string | null;
+  inference_time_ms?: number | null;
+  detected_count?: number;
+  last_detected_at?: string | null;
   created_at: string;
+}
+
+export interface DetectedPotholeItem {
+  pothole_id: string;
+  index: number;
+  label: string;
+  severity: string;
+  confidence_score: number | null;
+  detection_source: string;
+  bbox_json: {
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    x_min?: number;
+    y_min?: number;
+    x_max?: number;
+    y_max?: number;
+    x_min_px?: number;
+    y_min_px?: number;
+    x_max_px?: number;
+    y_max_px?: number;
+    area_px?: number;
+    image_coverage_pct?: number;
+  } | null;
+  segmentation_polygon_json: {
+    polygon_xy?: number[][];
+    polygon_normalized?: number[][];
+    area_px?: number;
+    image_coverage_pct?: number;
+  } | null;
+  has_mask: boolean;
+}
+
+export interface ImageDetectionRequest {
+  confidence_threshold?: number;
+  iou_threshold?: number;
+  force_reprocess?: boolean;
+}
+
+export interface ImageDetectionResponse {
+  inspection_id: string;
+  image_id: string;
+  detection_status: string;
+  error_message?: string | null;
+  reused_existing: boolean;
+  original_image_url: string;
+  annotated_image_url: string | null;
+  model_name?: string | null;
+  device?: string | null;
+  inference_time_ms?: number | null;
+  image_width_px?: number | null;
+  image_height_px?: number | null;
+  detected_count: number;
+  detections: DetectedPotholeItem[];
 }
 
 export interface InspectionDetailResponse extends InspectionSummary {
@@ -380,14 +442,32 @@ export interface PotholeRecord {
   inspection_id: string;
   image_id: string | null;
   image_url?: string | null;
+  annotated_image_url?: string | null;
   road_name?: string | null;
   road_id: string | null;
   label: string;
   severity: "critical" | "high" | "medium" | "low" | string;
   confidence_score: number | null;
   detection_source: string;
-  bbox_json: { x?: number; y?: number; width?: number; height?: number } | null;
-  segmentation_polygon_json: unknown;
+  detection_index?: number | null;
+  bbox_json: {
+    x?: number;
+    y?: number;
+    width?: number;
+    height?: number;
+    x_min?: number;
+    y_min?: number;
+    x_max?: number;
+    y_max?: number;
+    area_px?: number;
+    image_coverage_pct?: number;
+  } | null;
+  segmentation_polygon_json: {
+    polygon_xy?: number[][];
+    polygon_normalized?: number[][];
+    area_px?: number;
+    image_coverage_pct?: number;
+  } | null;
   latitude: number | null;
   longitude: number | null;
   repair_status: "open" | "scheduled" | "in_progress" | "repaired" | string;
@@ -484,6 +564,10 @@ export interface PotholeImageAnalysisResponse {
   rag_context_used: boolean;
   rag_citations: RagCitationSummary[];
   model_used?: string | null;
+  annotated_image_url?: string | null;
+  yolo_status?: string | null;
+  yolo_detected_count?: number | null;
+  yolo_detections?: DetectedPotholeItem[];
 }
 
 export interface PotholeVerifyMeasurementRequest {
