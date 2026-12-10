@@ -8,6 +8,8 @@ export interface WorkspaceState {
   selectedProjectId: string | null;
   activeInspectionId: string | null;
   defaultMaterialCode: string;
+  organizationName: string;
+  defaultInspectorName: string;
 }
 
 const initialState: WorkspaceState = {
@@ -16,6 +18,8 @@ const initialState: WorkspaceState = {
   selectedProjectId: null,
   activeInspectionId: null,
   defaultMaterialCode: "hot_mix_asphalt",
+  organizationName: "Municipal Road Maintenance",
+  defaultInspectorName: "",
 };
 
 const workspaceSlice = createSlice({
@@ -37,6 +41,12 @@ const workspaceSlice = createSlice({
     setDefaultMaterialCode(state, action: PayloadAction<string>) {
       state.defaultMaterialCode = action.payload;
     },
+    setOrganizationName(state, action: PayloadAction<string>) {
+      state.organizationName = action.payload;
+    },
+    setDefaultInspectorName(state, action: PayloadAction<string>) {
+      state.defaultInspectorName = action.payload;
+    },
   },
 });
 
@@ -46,6 +56,8 @@ export const {
   setSelectedProjectId,
   setActiveInspectionId,
   setDefaultMaterialCode,
+  setOrganizationName,
+  setDefaultInspectorName,
 } = workspaceSlice.actions;
 
 export default workspaceSlice.reducer;

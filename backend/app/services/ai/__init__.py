@@ -1,4 +1,4 @@
-"""Gemini AI and rate-limiting services."""
+"""Gemini AI, multimodal vision, and rate-limiting services."""
 
 from app.services.ai.gemini import (
     GeminiNotConfiguredError,
@@ -7,6 +7,7 @@ from app.services.ai.gemini import (
     GeminiTextResult,
 )
 from app.services.ai.rate_limiter import GeminiRateLimitError, RateLimiter
+from app.services.ai.vision import PotholeVisionOutput, VisionAnalysisService
 
 __all__ = [
     "GeminiNotConfiguredError",
@@ -14,5 +15,7 @@ __all__ = [
     "GeminiService",
     "GeminiServiceError",
     "GeminiTextResult",
+    "PotholeVisionOutput",
     "RateLimiter",
+    "VisionAnalysisService",
 ]

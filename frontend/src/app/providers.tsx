@@ -13,18 +13,47 @@ import {
   PREVIEW_AUTH_STATE,
   type AppAuthState,
 } from "@/lib/auth";
-import { makeStore, useAppSelector, type AppStore } from "@/store";
+import { makeStore, useAppDispatch, useAppSelector, type AppStore } from "@/store";
+import { setTheme, type ThemeMode } from "@/store/slices/uiSlice";
 
 function ThemeSync() {
+  const dispatch = useAppDispatch();
   const theme = useAppSelector((state) => state.ui.theme);
+  const hydratedRef = React.useRef(false);
 
   React.useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "dark") {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
+    if (typeof window === "undefined") return;
+    if (!hydratedRef.current) {
+      hydratedRef.current = true;
+      const saved = window.localStorage.getItem("roadsight-theme");
+      if (saved === "light" || saved === "dark" || saved === "system") {
+        if (saved !== theme) {
+          dispatch(setTheme(saved as ThemeMode));
+          return;
+        }
+      }
     }
+    window.localStorage.setItem("roadsight-theme", theme);
+  }, [theme, dispatch]);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const root = document.documentElement;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+
+    const applyTheme = () => {
+      const useDark =
+        theme === "dark" || (theme === "system" && media.matches);
+      if (useDark) {
+        root.classList.add("dark");
+      } else {
+        root.classList.remove("dark");
+      }
+    };
+
+    applyTheme();
+    media.addEventListener("change", applyTheme);
+    return () => media.removeEventListener("change", applyTheme);
   }, [theme]);
 
   return null;

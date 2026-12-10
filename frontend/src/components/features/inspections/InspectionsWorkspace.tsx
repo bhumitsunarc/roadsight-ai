@@ -2,30 +2,33 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { motion, useReducedMotion } from "framer-motion";
 import {
   AlertOctagon,
+  AlertTriangle,
+  ArrowRight,
+  BookOpen,
   Camera,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Eye,
   FileImage,
-  FileVideo,
-  MapPin,
-  Plus,
+  FileText,
+  Package,
   RefreshCw,
+  Ruler,
   Search,
+  Sparkles,
   UploadCloud,
   X,
 } from "lucide-react";
-import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import { z } from "zod";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -59,105 +62,71 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { resolveBackendMediaUrl } from "@/lib/api/client";
 import {
-  useCreateInspectionMutation,
+  useAnalyzePotholeMutation,
   useInspectionDetailQuery,
   useInspectionsQuery,
-  useUploadInspectionMediaMutation,
 } from "@/lib/api/endpoints";
-import type { ApiError, CaptureSource, InspectionStatus } from "@/lib/api/types";
-import { cn, formatBytes, formatDateTime } from "@/lib/utils";
-import { useAppDispatch } from "@/store";
-import { setActiveInspectionId } from "@/store/slices/workspaceSlice";
+import type {
+  InspectionStatus,
+  PotholeImageAnalysisResponse,
+} from "@/lib/api/types";
+import { MATERIAL_PRESETS } from "@/lib/materials";
+import { cn, formatBytes, formatCurrency, formatDateTime } from "@/lib/utils";
+import { useAppDispatch, useAppSelector } from "@/store";
+import { addNotification } from "@/store/slices/uiSlice";
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
-const ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".webm"];
-const ALLOWED_MIME_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "video/mp4",
-  "video/quicktime",
-  "video/webm",
-]);
+const ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
+const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
-function validateMediaFile(file: File): string | null {
+function validateImageFile(file: File): string | null {
   if (file.size === 0) {
-    return "The selected file is empty (0 bytes). Please choose a valid image or video.";
+    return "The selected file is empty. Please choose a valid road photograph.";
   }
   if (file.size > MAX_UPLOAD_BYTES) {
-    return `File size (${formatBytes(file.size)}) exceeds the 50 MB maximum upload limit.`;
+    return `File size (${formatBytes(file.size)}) exceeds the 50 MB limit.`;
   }
-  const lowerName = file.name.toLowerCase();
-  const hasValidExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-  const hasValidMime = file.type ? ALLOWED_MIME_TYPES.has(file.type.toLowerCase()) : true;
-
-  if (!hasValidExt || !hasValidMime) {
-    return `Unsupported file type (${file.type || file.name}). Allowed formats: .jpg, .jpeg, .png, .webp, .mp4, .mov, .webm.`;
+  const lower = file.name.toLowerCase();
+  const hasExt = ALLOWED_IMAGE_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  const hasMime = file.type ? ALLOWED_IMAGE_MIMES.has(file.type.toLowerCase()) : true;
+  if (!hasExt || !hasMime) {
+    return "Please select a road photograph in JPG, PNG, or WebP format.";
   }
   return null;
 }
 
-const createInspectionSchema = z.object({
-  title: z
-    .string()
-    .trim()
-    .min(3, "Title must be at least 3 characters")
-    .max(200, "Title must be 200 characters or fewer"),
-  road_name_snapshot: z.string().trim().max(200).optional(),
-  inspector_name: z.string().trim().max(120).optional(),
-  capture_source: z.enum(["manual_upload", "dashcam", "drone", "mobile"]),
-  latitude: z
-    .string()
-    .trim()
-    .optional()
-    .refine(
-      (val) => !val || (!Number.isNaN(Number(val)) && Number(val) >= -90 && Number(val) <= 90),
-      "Latitude must be between -90 and 90"
-    ),
-  longitude: z
-    .string()
-    .trim()
-    .optional()
-    .refine(
-      (val) => !val || (!Number.isNaN(Number(val)) && Number(val) >= -180 && Number(val) <= 180),
-      "Longitude must be between -180 and 180"
-    ),
-  weather_conditions: z.string().trim().max(100).optional(),
-  description: z.string().trim().max(2000).optional(),
-});
-
-type CreateInspectionValues = z.infer<typeof createInspectionSchema>;
-
 export function InspectionsWorkspace() {
   const dispatch = useAppDispatch();
   const shouldReduceMotion = useReducedMotion();
+  const workspaceCurrency = useAppSelector(
+    (state) => state.workspace.defaultCurrency
+  );
 
+  // History list state
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<"all" | InspectionStatus>("all");
   const [page, setPage] = React.useState(1);
-  const [selectedInspectionId, setSelectedInspectionId] = React.useState<string | null>(null);
-  const [intakeTab, setIntakeTab] = React.useState<"upload" | "create">("upload");
+  const [selectedInspectionId, setSelectedInspectionId] = React.useState<string | null>(
+    null
+  );
 
+  // Upload & Analyze form state
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = React.useState(false);
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
   const [fileError, setFileError] = React.useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = React.useState<number>(0);
-  const [uploadTitle, setUploadTitle] = React.useState("");
-  const [uploadRoadName, setUploadRoadName] = React.useState("");
-  const [uploadSource, setUploadSource] = React.useState<CaptureSource>("manual_upload");
-  const [attachToInspectionId, setAttachToInspectionId] = React.useState<string>("");
-  const [uploadLat, setUploadLat] = React.useState("");
-  const [uploadLng, setUploadLng] = React.useState("");
-  const [lastUploadResult, setLastUploadResult] = React.useState<{
-    inspectionId: string;
-    storageKey: string;
-    cvStatus: string;
-  } | null>(null);
+  const [uploadProgress, setUploadProgress] = React.useState(0);
+  const [roadName, setRoadName] = React.useState("");
+  const [preferredMaterial, setPreferredMaterial] = React.useState<string>("auto");
+  const [visionModel, setVisionModel] = React.useState<string>("auto");
+  const [notes, setNotes] = React.useState("");
+  const [analysisResult, setAnalysisResult] =
+    React.useState<PotholeImageAnalysisResponse | null>(null);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -168,13 +137,14 @@ export function InspectionsWorkspace() {
   }, [searchInput]);
 
   React.useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const idParam = params.get("id");
-    if (idParam) {
-      setSelectedInspectionId(idParam);
+    if (!selectedFile) {
+      setPreviewUrl(null);
+      return;
     }
-  }, []);
+    const objUrl = URL.createObjectURL(selectedFile);
+    setPreviewUrl(objUrl);
+    return () => URL.revokeObjectURL(objUrl);
+  }, [selectedFile]);
 
   const inspectionsQuery = useInspectionsQuery({
     page,
@@ -182,78 +152,39 @@ export function InspectionsWorkspace() {
     status: statusFilter === "all" ? undefined : statusFilter,
     search: debouncedSearch || undefined,
   });
-
   const detailQuery = useInspectionDetailQuery(selectedInspectionId);
-  const createMutation = useCreateInspectionMutation();
-  const uploadMutation = useUploadInspectionMediaMutation();
-
-  const createForm = useForm<CreateInspectionValues>({
-    resolver: zodResolver(createInspectionSchema),
-    defaultValues: {
-      title: "",
-      road_name_snapshot: "",
-      inspector_name: "",
-      capture_source: "manual_upload",
-      latitude: "",
-      longitude: "",
-      weather_conditions: "",
-      description: "",
-    },
-  });
+  const analyzeMutation = useAnalyzePotholeMutation();
 
   const handleFileSelection = (file: File | undefined | null) => {
     setFileError(null);
     setUploadProgress(0);
-    setLastUploadResult(null);
     if (!file) return;
-
-    const validationMsg = validateMediaFile(file);
-    if (validationMsg) {
+    const msg = validateImageFile(file);
+    if (msg) {
       setSelectedFile(null);
-      setFileError(validationMsg);
+      setFileError(msg);
       return;
     }
     setSelectedFile(file);
-    if (!uploadTitle.trim()) {
-      const baseName = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ");
-      setUploadTitle(baseName.slice(0, 120));
-    }
+    setAnalysisResult(null);
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    handleFileSelection(file);
+    handleFileSelection(e.dataTransfer.files?.[0]);
   };
 
-  const handleUploadSubmit = async (e: React.FormEvent) => {
+  const handleAnalyzeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) {
-      setFileError("Please select or drop an image or video file before uploading.");
+      setFileError("Please choose or drop a pothole photograph first.");
       return;
     }
-    const validationMsg = validateMediaFile(selectedFile);
-    if (validationMsg) {
-      setFileError(validationMsg);
-      return;
-    }
-
-    const parsedLat = uploadLat.trim() ? Number(uploadLat) : undefined;
-    const parsedLng = uploadLng.trim() ? Number(uploadLng) : undefined;
-    if (
-      parsedLat !== undefined &&
-      (Number.isNaN(parsedLat) || parsedLat < -90 || parsedLat > 90)
-    ) {
-      setFileError("Latitude must be a valid number between -90 and 90.");
-      return;
-    }
-    if (
-      parsedLng !== undefined &&
-      (Number.isNaN(parsedLng) || parsedLng < -180 || parsedLng > 180)
-    ) {
-      setFileError("Longitude must be a valid number between -180 and 180.");
+    const msg = validateImageFile(selectedFile);
+    if (msg) {
+      setFileError(msg);
       return;
     }
 
@@ -261,80 +192,57 @@ export function InspectionsWorkspace() {
     setUploadProgress(0);
 
     try {
-      const res = await uploadMutation.mutateAsync({
+      const res = await analyzeMutation.mutateAsync({
         file: selectedFile,
-        metadata: {
-          inspection_id: attachToInspectionId.trim() || undefined,
-          title: uploadTitle.trim() || undefined,
-          road_name_snapshot: uploadRoadName.trim() || undefined,
-          capture_source: uploadSource,
-          latitude: parsedLat,
-          longitude: parsedLng,
-        },
-        onProgress: (pct) => setUploadProgress(pct),
+        roadName: roadName.trim() || undefined,
+        materialCode: preferredMaterial === "auto" ? undefined : preferredMaterial,
+        visionModel,
+        currency: workspaceCurrency || "USD",
+        notes: notes.trim() || undefined,
+        onProgress: setUploadProgress,
       });
 
-      setUploadProgress(100);
-      setLastUploadResult({
-        inspectionId: res.inspection_id,
-        storageKey: res.storage_key,
-        cvStatus: res.cv_pipeline_status,
-      });
-      toast.success("Media uploaded successfully", {
-        description: `${res.original_filename} stored (${res.storage_backend})`,
-      });
-      setSelectedFile(null);
-      setUploadTitle("");
-      setUploadRoadName("");
-      setAttachToInspectionId("");
-      setSelectedInspectionId(res.inspection_id);
-      dispatch(setActiveInspectionId(res.inspection_id));
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
+      setAnalysisResult(res);
+      dispatch(
+        addNotification({
+          id: `analysis-${res.inspection_id}`,
+          title: res.pothole_detected
+            ? `Pothole analyzed (${res.total_mass_kg.toFixed(1)} kg needed)`
+            : "Road photo analyzed",
+          description: res.condition_summary,
+          severity: res.pothole_detected ? "success" : "info",
+          timestamp: new Date().toISOString(),
+          read: false,
+          href: res.report_id ? `/reports?reportId=${res.report_id}` : "/potholes",
+        })
+      );
+
+      if (res.pothole_detected) {
+        toast.success("Analysis complete & logged", {
+          description: `${res.total_mass_kg.toFixed(1)} kg repair material calculated and report generated.`,
+        });
+      } else {
+        toast.info("Photo reviewed", {
+          description: "No pothole defect was detected in the uploaded image.",
+        });
       }
     } catch (err) {
-      const apiErr = err as ApiError;
-      setFileError(
-        apiErr?.message || "Upload failed. Verify the backend server and try again."
-      );
-      toast.error("Upload failed", {
-        description: apiErr?.code ? `${apiErr.code}: ${apiErr.message}` : undefined,
-      });
+      const apiErr =
+        err && typeof err === "object"
+          ? (err as { message?: string; details?: Record<string, unknown> })
+          : {};
+      const detailErr =
+        apiErr.details && typeof apiErr.details.error === "string"
+          ? ` (${apiErr.details.error})`
+          : "";
+      const message = `${apiErr.message || "Could not analyze the uploaded image."}${detailErr}`;
+      setFileError(message);
+      toast.error("Analysis failed", { description: message });
     }
   };
 
-  const handleCreateSubmit = createForm.handleSubmit(async (values) => {
-    try {
-      const created = await createMutation.mutateAsync({
-        title: values.title,
-        road_name_snapshot: values.road_name_snapshot || null,
-        inspector_name: values.inspector_name || null,
-        capture_source: values.capture_source as CaptureSource,
-        latitude: values.latitude ? Number(values.latitude) : null,
-        longitude: values.longitude ? Number(values.longitude) : null,
-        weather_conditions: values.weather_conditions || null,
-        description: values.description || null,
-      });
-      toast.success("Inspection record created", {
-        description: `Created "${created.title}"`,
-      });
-      createForm.reset();
-      setSelectedInspectionId(created.id);
-      dispatch(setActiveInspectionId(created.id));
-    } catch (err) {
-      const apiErr = err as ApiError;
-      toast.error("Failed to create inspection", {
-        description: apiErr?.message || "Unexpected error",
-      });
-    }
-  });
-
-  const resetFilters = () => {
-    setSearchInput("");
-    setDebouncedSearch("");
-    setStatusFilter("all");
-    setPage(1);
-  };
+  const inspections = inspectionsQuery.data?.items ?? [];
+  const totalPages = inspectionsQuery.data?.total_pages ?? 0;
 
   const motionProps = shouldReduceMotion
     ? { initial: false, animate: { opacity: 1 } }
@@ -344,737 +252,677 @@ export function InspectionsWorkspace() {
         transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
       };
 
-  const items = inspectionsQuery.data?.items ?? [];
-  const totalPages = inspectionsQuery.data?.total_pages ?? 1;
+  const resolvedResultImg = resolveBackendMediaUrl(analysisResult?.image_url);
 
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
-        title="Inspections & Media Intake"
-        description="Upload road surface imagery or video to local/S3-compatible storage and inspect field records"
-        badge={<StatusBadge status="healthy" label="Live FastAPI v1" />}
+        title="Inspect Road Photo"
+        description="Upload a pothole photo to analyze damage dimensions, match repair guidelines, calculate required materials in kilograms, and automatically generate a repair report."
         actions={
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void inspectionsQuery.refetch()}
-            >
-              <RefreshCw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-              <span>Refresh List</span>
-            </Button>
-            <Button
-              variant="accent"
-              size="sm"
-              onClick={() => setIntakeTab("create")}
-            >
-              <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>New Record</span>
-            </Button>
-          </>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void inspectionsQuery.refetch()}
+            disabled={inspectionsQuery.isFetching}
+          >
+            <RefreshCw
+              className={cn("size-3.5", inspectionsQuery.isFetching && "animate-spin")}
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+            <span>Refresh</span>
+          </Button>
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Left 5-col: Upload & Create Intake */}
+      {/* Upload + Instant Analysis Grid */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Upload Form Card */}
         <Card className="lg:col-span-5">
           <CardHeader>
-            <CardTitle>Inspection Intake</CardTitle>
+            <CardTitle>Upload Pothole Photograph</CardTitle>
             <CardDescription>
-              Media streams to{" "}
-              <code className="font-mono text-xs">POST /api/v1/inspections/upload</code>{" "}
-              with MIME, magic-byte, and 50 MB validation
+              Supported images: JPG, PNG, or WebP (up to 50 MB)
             </CardDescription>
           </CardHeader>
-
           <CardContent>
-            <Tabs
-              value={intakeTab}
-              onValueChange={(v) => setIntakeTab(v as "upload" | "create")}
-            >
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="upload">Upload Media</TabsTrigger>
-                <TabsTrigger value="create">Create Metadata Only</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="upload">
-                <form onSubmit={handleUploadSubmit} className="space-y-4" noValidate>
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                    }}
-                    onDrop={handleDrop}
-                    className={cn(
-                      "rounded-lg border border-dashed p-5 text-center transition-colors duration-150",
-                      isDragging
-                        ? "border-accent bg-raised"
-                        : "border-input bg-raised/40 hover:border-primary/60"
-                    )}
-                  >
-                    <input
-                      ref={fileInputRef}
-                      id="inspection-media-file"
-                      type="file"
-                      accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,.webm,image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
-                      className="sr-only"
-                      onChange={(e) => handleFileSelection(e.target.files?.[0])}
-                    />
-
-                    <div className="mx-auto mb-3 inline-flex size-10 items-center justify-center rounded-md border border-border bg-card text-foreground">
-                      <UploadCloud className="size-5" strokeWidth={1.75} aria-hidden="true" />
-                    </div>
-
-                    <p className="text-sm font-medium text-foreground">
-                      Drop road image or video here
-                    </p>
-                    <p className="mt-1 font-mono text-xs text-muted-foreground">
-                      .jpg .png .webp .mp4 .mov .webm · max 50 MB
-                    </p>
-
-                    <div className="mt-3">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="min-h-[44px] sm:min-h-[36px]"
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        Choose File
-                      </Button>
-                    </div>
-                  </div>
-
-                  {selectedFile && (
-                    <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-raised/60 px-3 py-2 text-xs">
-                      <div className="flex min-w-0 items-center gap-2">
-                        {selectedFile.type.startsWith("video/") ? (
-                          <FileVideo className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                        ) : (
-                          <FileImage className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                        )}
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-foreground">
-                            {selectedFile.name}
-                          </p>
-                          <p className="font-mono text-xs tabular-nums text-muted-foreground">
-                            {formatBytes(selectedFile.size)} · {selectedFile.type || "unknown"}
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Remove selected file"
-                        onClick={() => {
-                          setSelectedFile(null);
-                          setUploadProgress(0);
-                          if (fileInputRef.current) fileInputRef.current.value = "";
-                        }}
-                      >
-                        <X className="size-4" aria-hidden="true" />
-                      </Button>
-                    </div>
-                  )}
-
-                  {(uploadMutation.isPending || uploadProgress > 0) && (
-                    <div className="space-y-1.5" aria-live="polite">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-muted-foreground">Upload progress</span>
-                        <span className="font-mono font-semibold tabular-nums text-foreground">
-                          {uploadProgress}%
-                        </span>
-                      </div>
-                      <Progress value={uploadProgress} />
-                    </div>
-                  )}
-
-                  {fileError && (
-                    <Alert variant="destructive">
-                      <AlertOctagon className="size-4" aria-hidden="true" />
-                      <AlertTitle>Upload Validation Error</AlertTitle>
-                      <AlertDescription>{fileError}</AlertDescription>
-                    </Alert>
-                  )}
-
-                  {lastUploadResult && (
-                    <Alert variant="info">
-                      <AlertTitle>Media Stored (CV Pipeline Stub Mode)</AlertTitle>
-                      <AlertDescription className="space-y-1">
-                        <p className="font-mono text-xs break-all">
-                          Key: {lastUploadResult.storageKey}
-                        </p>
-                        <p>
-                          CV Status:{" "}
-                          <span className="font-mono font-semibold">
-                            {lastUploadResult.cvStatus}
-                          </span>{" "}
-                          — YOLO detection is not yet integrated.
-                        </p>
-                      </AlertDescription>
-                    </Alert>
-                  )}
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="upload-title">Inspection Title (optional)</Label>
-                    <Input
-                      id="upload-title"
-                      value={uploadTitle}
-                      onChange={(e) => setUploadTitle(e.target.value)}
-                      placeholder="Auto-derived from filename if blank"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="upload-road">Road Corridor</Label>
-                      <Input
-                        id="upload-road"
-                        value={uploadRoadName}
-                        onChange={(e) => setUploadRoadName(e.target.value)}
-                        placeholder="I-90 WB Mile 14"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="upload-source">Capture Source</Label>
-                      <Select
-                        value={uploadSource}
-                        onValueChange={(v) => setUploadSource(v as CaptureSource)}
-                      >
-                        <SelectTrigger id="upload-source">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="manual_upload">Manual Upload</SelectItem>
-                          <SelectItem value="dashcam">Dashcam</SelectItem>
-                          <SelectItem value="drone">Drone</SelectItem>
-                          <SelectItem value="mobile">Mobile</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="upload-lat">Latitude (optional)</Label>
-                      <Input
-                        id="upload-lat"
-                        type="number"
-                        step="any"
-                        value={uploadLat}
-                        onChange={(e) => setUploadLat(e.target.value)}
-                        placeholder="41.8818"
-                        className="font-mono tabular-nums"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="upload-lng">Longitude (optional)</Label>
-                      <Input
-                        id="upload-lng"
-                        type="number"
-                        step="any"
-                        value={uploadLng}
-                        onChange={(e) => setUploadLng(e.target.value)}
-                        placeholder="-87.6231"
-                        className="font-mono tabular-nums"
-                      />
-                    </div>
-                  </div>
-
-                  {attachToInspectionId && (
-                    <div className="flex items-center justify-between gap-2 rounded-md border border-border border-l-2 border-l-accent bg-raised/60 px-3 py-2 text-xs">
-                      <span className="truncate font-mono">
-                        Attaching to ID: {attachToInspectionId}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setAttachToInspectionId("")}
-                      >
-                        Detach
-                      </Button>
-                    </div>
-                  )}
-
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    className="w-full min-h-[44px] sm:min-h-[36px]"
-                    disabled={uploadMutation.isPending}
-                  >
-                    <UploadCloud className="size-4" aria-hidden="true" />
-                    <span>
-                      {uploadMutation.isPending ? "Uploading..." : "Upload Inspection Media"}
-                    </span>
-                  </Button>
-                </form>
-              </TabsContent>
-
-              <TabsContent value="create">
-                <form onSubmit={handleCreateSubmit} className="space-y-3" noValidate>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="create-title">Inspection Title</Label>
-                    <Input
-                      id="create-title"
-                      placeholder="Ogden Logistics Corridor Morning Pass"
-                      aria-invalid={Boolean(createForm.formState.errors.title)}
-                      {...createForm.register("title")}
-                    />
-                    {createForm.formState.errors.title && (
-                      <p className="text-xs text-destructive" role="alert">
-                        {createForm.formState.errors.title.message}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-road">Road Name</Label>
-                      <Input
-                        id="create-road"
-                        placeholder="Ogden Bypass"
-                        {...createForm.register("road_name_snapshot")}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-inspector">Inspector</Label>
-                      <Input
-                        id="create-inspector"
-                        placeholder="Field Engineer"
-                        {...createForm.register("inspector_name")}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-source">Capture Source</Label>
-                      <Select
-                        value={createForm.watch("capture_source")}
-                        onValueChange={(v) =>
-                          createForm.setValue(
-                            "capture_source",
-                            v as CreateInspectionValues["capture_source"]
-                          )
-                        }
-                      >
-                        <SelectTrigger id="create-source">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="manual_upload">Manual Upload</SelectItem>
-                          <SelectItem value="dashcam">Dashcam</SelectItem>
-                          <SelectItem value="drone">Drone</SelectItem>
-                          <SelectItem value="mobile">Mobile</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-weather">Weather Conditions</Label>
-                      <Input
-                        id="create-weather"
-                        placeholder="Dry, 6°C, Overcast"
-                        {...createForm.register("weather_conditions")}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-lat">Latitude</Label>
-                      <Input
-                        id="create-lat"
-                        placeholder="41.8742"
-                        className="font-mono tabular-nums"
-                        aria-invalid={Boolean(createForm.formState.errors.latitude)}
-                        {...createForm.register("latitude")}
-                      />
-                      {createForm.formState.errors.latitude && (
-                        <p className="text-xs text-destructive" role="alert">
-                          {createForm.formState.errors.latitude.message}
-                        </p>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="create-lng">Longitude</Label>
-                      <Input
-                        id="create-lng"
-                        placeholder="-87.6611"
-                        className="font-mono tabular-nums"
-                        aria-invalid={Boolean(createForm.formState.errors.longitude)}
-                        {...createForm.register("longitude")}
-                      />
-                      {createForm.formState.errors.longitude && (
-                        <p className="text-xs text-destructive" role="alert">
-                          {createForm.formState.errors.longitude.message}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="create-desc">Description / Field Notes</Label>
-                    <Textarea
-                      id="create-desc"
-                      rows={3}
-                      placeholder="Corridor conditions, lane closures, reference markers"
-                      {...createForm.register("description")}
-                    />
-                  </div>
-
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    className="w-full min-h-[44px] sm:min-h-[36px]"
-                    disabled={createMutation.isPending}
-                  >
-                    <Plus className="size-4" aria-hidden="true" />
-                    <span>
-                      {createMutation.isPending ? "Saving..." : "Create Inspection Record"}
-                    </span>
-                  </Button>
-                </form>
-              </TabsContent>
-            </Tabs>
-          </CardContent>
-        </Card>
-
-        {/* Right 7-col: Searchable & Filterable Inspection History */}
-        <Card className="lg:col-span-7">
-          <CardHeader>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <CardTitle>Inspection History</CardTitle>
-                <CardDescription>
-                  {inspectionsQuery.data
-                    ? `${inspectionsQuery.data.total} total inspection records`
-                    : "Filterable database records"}
-                </CardDescription>
-              </div>
-              {(searchInput || statusFilter !== "all") && (
-                <Button variant="ghost" size="sm" onClick={resetFilters}>
-                  Reset Filters
-                </Button>
-              )}
-            </div>
-
-            <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <div className="relative sm:col-span-2">
-                <Search
-                  className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <Input
-                  aria-label="Search inspections by title or road"
-                  placeholder="Search title or road corridor"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  className="pl-9"
-                />
-              </div>
-
-              <Select
-                value={statusFilter}
-                onValueChange={(val) => {
-                  setStatusFilter(val as "all" | InspectionStatus);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger aria-label="Filter inspections by status">
-                  <SelectValue placeholder="All statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="uploaded">Uploaded</SelectItem>
-                  <SelectItem value="processing">Processing</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
-                  <SelectItem value="failed">Failed</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </CardHeader>
-
-          <CardContent className="space-y-4">
-            {inspectionsQuery.isLoading ? (
-              <LoadingState rows={6} />
-            ) : inspectionsQuery.isError ? (
-              <ErrorState
-                title="Unable to fetch inspections"
-                error={inspectionsQuery.error}
-                onRetry={() => void inspectionsQuery.refetch()}
-              />
-            ) : items.length === 0 ? (
-              <EmptyState
-                icon={Camera}
-                title="No matching inspections found"
-                description={
-                  debouncedSearch || statusFilter !== "all"
-                    ? "Try clearing your search query or changing the status filter."
-                    : "Upload road imagery or create a new inspection record using the intake panel."
-                }
-                actionLabel={
-                  debouncedSearch || statusFilter !== "all"
-                    ? "Reset Filters"
-                    : "Focus File Uploader"
-                }
-                onAction={() => {
-                  if (debouncedSearch || statusFilter !== "all") {
-                    resetFilters();
-                  } else {
-                    setIntakeTab("upload");
+            <form onSubmit={handleAnalyzeSubmit} className="space-y-4">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
                     fileInputRef.current?.click();
                   }
                 }}
+                onDragEnter={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={handleDrop}
+                className={cn(
+                  "flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-6 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isDragging
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-raised/30 hover:bg-raised/60"
+                )}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  aria-label="Choose pothole photo"
+                  onChange={(e) => handleFileSelection(e.target.files?.[0])}
+                />
+
+                {previewUrl ? (
+                  <div className="w-full space-y-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={previewUrl}
+                      alt="Selected road photograph preview"
+                      className="mx-auto max-h-48 w-auto rounded-md border border-border object-contain"
+                    />
+                    <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                      <FileImage className="size-4 text-primary" />
+                      <span className="max-w-[200px] truncate font-medium text-foreground">
+                        {selectedFile?.name}
+                      </span>
+                      <span>
+                        ({selectedFile ? formatBytes(selectedFile.size) : ""})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedFile(null);
+                          setFileError(null);
+                          if (fileInputRef.current) fileInputRef.current.value = "";
+                        }}
+                        aria-label="Clear selected photo"
+                        className="rounded p-1 hover:bg-muted"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <UploadCloud className="size-8 text-muted-foreground" strokeWidth={1.5} />
+                    <p className="mt-2 text-sm font-medium text-foreground">
+                      Drag and drop a pothole photo here, or click to browse
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Photo will be analyzed and saved to your Potholes log &amp; Reports
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {fileError && (
+                <Alert variant="destructive">
+                  <AlertOctagon className="size-4" />
+                  <AlertTitle>Unable to Process Photo</AlertTitle>
+                  <AlertDescription>{fileError}</AlertDescription>
+                </Alert>
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="road-name">Road / Street Location (optional)</Label>
+                <Input
+                  id="road-name"
+                  placeholder="e.g. Oak Avenue near Mile 4"
+                  value={roadName}
+                  onChange={(e) => setRoadName(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="preferred-material">Repair Material</Label>
+                <Select
+                  value={preferredMaterial}
+                  onValueChange={setPreferredMaterial}
+                >
+                  <SelectTrigger id="preferred-material">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">
+                      Auto-recommend using AI &amp; Guidelines
+                    </SelectItem>
+                    {MATERIAL_PRESETS.map((preset) => (
+                      <SelectItem key={preset.code} value={preset.code}>
+                        {preset.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="vision-model">Image Analysis Model</Label>
+                <Select value={visionModel} onValueChange={setVisionModel}>
+                  <SelectTrigger id="vision-model">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">
+                      Auto (Best Available with Fallback)
+                    </SelectItem>
+                    <SelectItem value="gemini-3.5-flash">
+                      Gemini 3.5 Flash
+                    </SelectItem>
+                    <SelectItem value="gemini-3.5-flash-lite">
+                      Gemini 3.5 Flash Lite (Fast)
+                    </SelectItem>
+                    <SelectItem value="gemini-3.8-flash">
+                      Gemini 3.8 Flash
+                    </SelectItem>
+                    <SelectItem value="openai_compatible">
+                      OpenAI / OpenRouter / Groq / Ollama (.env)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="field-notes">Notes (optional)</Label>
+                <Textarea
+                  id="field-notes"
+                  rows={2}
+                  placeholder="Optional details such as traffic volume, standing water, or lane position"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
+
+              {analyzeMutation.isPending && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Uploading &amp; analyzing pothole photo...</span>
+                    <span className="font-mono tabular-nums">{uploadProgress}%</span>
+                  </div>
+                  <Progress value={Math.max(uploadProgress, 25)} />
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                variant="primary"
+                className="w-full"
+                disabled={analyzeMutation.isPending || !selectedFile}
+              >
+                <Sparkles className="size-4" aria-hidden="true" />
+                <span>
+                  {analyzeMutation.isPending
+                    ? "Analyzing & Calculating Materials..."
+                    : "Analyze Photo & Calculate Materials"}
+                </span>
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        {/* Analysis Output Card */}
+        <Card className="lg:col-span-7">
+          <CardHeader>
+            <CardTitle>Analysis &amp; Material Requirements</CardTitle>
+            <CardDescription>
+              Results automatically update your Potholes log and generate a printable Report
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {!analysisResult ? (
+              <EmptyState
+                icon={Camera}
+                title="Ready to inspect a road photo"
+                description="Upload a pothole photograph on the left to detect the defect, estimate dimensions, calculate repair material weight in kilograms, and generate a full report."
               />
             ) : (
-              <>
+              <div className="space-y-5">
+                <div className="flex flex-col gap-4 rounded-lg border border-border bg-raised/30 p-4 sm:flex-row">
+                  {resolvedResultImg && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={resolvedResultImg}
+                      alt="Analyzed road pothole"
+                      className="h-32 w-full rounded-md border border-border object-cover sm:w-44 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge
+                        status={analysisResult.severity}
+                        label={
+                          analysisResult.pothole_detected
+                            ? `${analysisResult.severity} severity`
+                            : "No pothole detected"
+                        }
+                      />
+                      <Badge variant="outline" className="capitalize">
+                        {analysisResult.damage_type.replace(/_/g, " ")}
+                      </Badge>
+                      <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                        {Math.round(analysisResult.confidence_score * 100)}% confidence
+                      </span>
+                    </div>
+                    <p className="text-sm leading-relaxed text-foreground">
+                      {analysisResult.condition_summary}
+                    </p>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {analysisResult.material_rationale}
+                    </p>
+                  </div>
+                </div>
+
+                {analysisResult.pothole_detected && analysisResult.measurements && (
+                  <>
+                    {/* Dimensions */}
+                    <div>
+                      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        <Ruler className="size-3.5" aria-hidden="true" />
+                        <span>AI-Analyzed Dimensions (Estimated)</span>
+                      </h3>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <div className="rounded-md border border-border bg-card p-3">
+                          <div className="text-xs text-muted-foreground">Length</div>
+                          <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+                            {analysisResult.measurements.length_m.toFixed(2)} m
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-border bg-card p-3">
+                          <div className="text-xs text-muted-foreground">Width</div>
+                          <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+                            {analysisResult.measurements.width_m.toFixed(2)} m
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-border bg-card p-3">
+                          <div className="text-xs text-muted-foreground">Depth</div>
+                          <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+                            {Math.round(analysisResult.measurements.depth_m * 1000)} mm
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-border bg-card p-3">
+                          <div className="text-xs text-muted-foreground">Volume</div>
+                          <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+                            {analysisResult.measurements.volume_m3.toFixed(4)} m³
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Materials in kg */}
+                    <div>
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          <Package className="size-3.5" aria-hidden="true" />
+                          <span>Materials Needed</span>
+                        </h3>
+                        <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
+                          Total: {analysisResult.total_mass_kg.toFixed(2)} kg ·{" "}
+                          {formatCurrency(
+                            analysisResult.total_estimated_cost,
+                            analysisResult.currency
+                          )}
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto rounded-md border border-border">
+                        <Table>
+                          <TableHeader>
+                            <TableRow className="bg-muted/40">
+                              <TableHead>Material</TableHead>
+                              <TableHead>Purpose</TableHead>
+                              <TableHead className="text-right">Quantity Needed</TableHead>
+                              <TableHead className="text-right">Est. Cost</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {analysisResult.materials.map((mat) => (
+                              <TableRow key={mat.material_code}>
+                                <TableCell className="font-medium text-foreground">
+                                  {mat.material_name}
+                                </TableCell>
+                                <TableCell className="text-xs text-muted-foreground">
+                                  {mat.role === "primary_fill"
+                                    ? "Primary Patch Mix"
+                                    : "Edge Bonding Coat"}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-sm font-semibold tabular-nums">
+                                  {mat.mass_kg.toFixed(2)} kg
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {formatCurrency(mat.estimated_cost, mat.currency)}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </div>
+
+                    {/* Recommended Steps */}
+                    {analysisResult.recommended_repair_steps.length > 0 && (
+                      <div className="rounded-md border border-border bg-raised/20 p-3.5">
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Recommended Repair Steps
+                        </h4>
+                        <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs leading-relaxed text-foreground">
+                          {analysisResult.recommended_repair_steps.map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+
+                    {/* Applied Guidelines from RAG */}
+                    {analysisResult.rag_context_used &&
+                      analysisResult.rag_citations.length > 0 && (
+                        <div className="rounded-md border border-border bg-card p-3.5 text-xs">
+                          <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                            <BookOpen className="size-3.5 text-primary" />
+                            <span>Referenced Company Repair Guidelines</span>
+                          </div>
+                          <ul className="mt-2 space-y-1.5 text-muted-foreground">
+                            {analysisResult.rag_citations.map((cit, idx) => (
+                              <li key={`${cit.document_id}-${idx}`}>
+                                <strong className="text-foreground">
+                                  {cit.document_title}:
+                                </strong>{" "}
+                                {cit.content.slice(0, 180)}
+                                {cit.content.length > 180 ? "…" : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                    {/* Next Action Links */}
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Button asChild variant="primary" size="sm">
+                        <Link
+                          href={
+                            analysisResult.report_id
+                              ? `/reports?reportId=${analysisResult.report_id}`
+                              : "/reports"
+                          }
+                        >
+                          <FileText className="size-4" aria-hidden="true" />
+                          <span>Open Generated Report</span>
+                        </Link>
+                      </Button>
+                      <Button asChild variant="outline" size="sm">
+                        <Link href="/potholes">
+                          <AlertTriangle className="size-4" aria-hidden="true" />
+                          <span>View in Potholes Log</span>
+                          <ArrowRight className="size-3.5" aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    </div>
+                  </>
+                )}
+
+                {!analysisResult.pothole_detected && (
+                  <Alert variant="info">
+                    <CheckCircle2 className="size-4" />
+                    <AlertTitle>No Pothole Found</AlertTitle>
+                    <AlertDescription>
+                      The uploaded photo was saved in inspection history, and no pothole repair log was created because no pavement cavity was detected.
+                    </AlertDescription>
+                  </Alert>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Inspection Upload History */}
+      <Card>
+        <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle>Recent Road Inspections</CardTitle>
+            <CardDescription>
+              History of uploaded road photos and completed defect inspections
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-56">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                aria-label="Search inspections"
+                placeholder="Search road or title..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+            <Select
+              value={statusFilter}
+              onValueChange={(v) => {
+                setStatusFilter(v as "all" | InspectionStatus);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="h-8 w-36 text-xs" aria-label="Filter status">
+                <SelectValue placeholder="All Statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="completed">Completed</SelectItem>
+                <SelectItem value="uploaded">Uploaded</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardHeader>
+
+        <CardContent className="pt-4">
+          {inspectionsQuery.isLoading ? (
+            <LoadingState rows={4} />
+          ) : inspectionsQuery.isError ? (
+            <ErrorState
+              title="Unable to load inspections"
+              error={inspectionsQuery.error}
+              onRetry={() => void inspectionsQuery.refetch()}
+            />
+          ) : inspections.length === 0 ? (
+            <EmptyState
+              icon={Camera}
+              title="No inspections recorded yet"
+              description="Upload a pothole photograph above to analyze road damage, calculate required materials, and log your first inspection."
+            />
+          ) : (
+            <>
+              <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
-                    <TableRow>
-                      <TableHead>Title</TableHead>
-                      <TableHead>Road</TableHead>
+                    <TableRow className="bg-muted/40">
+                      <TableHead>Inspection</TableHead>
+                      <TableHead>Location</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Media</TableHead>
-                      <TableHead>Created</TableHead>
+                      <TableHead className="text-right">Photos</TableHead>
+                      <TableHead className="text-right">Potholes</TableHead>
+                      <TableHead>Date</TableHead>
                       <TableHead className="text-right">Details</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {items.map((item) => (
+                    {inspections.map((item) => (
                       <TableRow key={item.id}>
                         <TableCell className="font-medium text-foreground">
-                          <div className="max-w-48 truncate" title={item.title}>
-                            {item.title}
-                          </div>
+                          {item.title}
                         </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          <div className="max-w-36 truncate">
-                            {item.road_name_snapshot || "—"}
-                          </div>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {item.road_name_snapshot || "—"}
                         </TableCell>
                         <TableCell>
                           <StatusBadge status={item.status} />
                         </TableCell>
-                        <TableCell className="text-right font-mono tabular-nums">
+                        <TableCell className="text-right font-mono text-xs tabular-nums">
                           {item.image_count}
                         </TableCell>
-                        <TableCell className="font-mono text-xs tabular-nums text-muted-foreground whitespace-nowrap">
+                        <TableCell className="text-right font-mono text-xs tabular-nums">
+                          {item.pothole_count}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
                           {formatDateTime(item.created_at)}
                         </TableCell>
                         <TableCell className="text-right">
                           <Button
-                            variant="outline"
+                            type="button"
+                            variant="ghost"
                             size="sm"
-                            onClick={() => {
-                              setSelectedInspectionId(item.id);
-                              dispatch(setActiveInspectionId(item.id));
-                            }}
+                            onClick={() => setSelectedInspectionId(item.id)}
                           >
                             <Eye className="size-3.5" aria-hidden="true" />
-                            <span>Inspect</span>
+                            <span>View</span>
                           </Button>
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
+              </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span className="font-mono tabular-nums">
-                    Page {page} of {Math.max(1, totalPages)}
+              {totalPages > 1 && (
+                <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>
+                    Page {page} of {totalPages}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <Button
+                      type="button"
                       variant="outline"
                       size="sm"
                       disabled={page <= 1}
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
                     >
-                      <ChevronLeft className="size-3.5" aria-hidden="true" />
-                      <span>Previous</span>
+                      <ChevronLeft className="size-3.5" />
+                      Prev
                     </Button>
                     <Button
+                      type="button"
                       variant="outline"
                       size="sm"
                       disabled={page >= totalPages}
                       onClick={() => setPage((p) => p + 1)}
                     >
-                      <span>Next</span>
-                      <ChevronRight className="size-3.5" aria-hidden="true" />
+                      Next
+                      <ChevronRight className="size-3.5" />
                     </Button>
                   </div>
                 </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
-      {/* Inspection Detail Slide-Over Sheet */}
+      {/* Inspection Details Drawer */}
       <Sheet
         open={Boolean(selectedInspectionId)}
         onOpenChange={(open) => {
           if (!open) setSelectedInspectionId(null);
         }}
       >
-        <SheetContent side="right" className="overflow-y-auto">
-          <SheetHeader className="pr-8">
-            <SheetTitle>Inspection Record Details</SheetTitle>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>Inspection Details</SheetTitle>
             <SheetDescription>
-              Live metadata and stored media references from{" "}
-              <code className="font-mono text-xs">GET /api/v1/inspections/{"{id}"}</code>
+              Uploaded photographs and logged road defects
             </SheetDescription>
           </SheetHeader>
 
-          <div className="mt-5 space-y-4">
-            {detailQuery.isLoading ? (
-              <LoadingState rows={5} />
-            ) : detailQuery.isError ? (
+          {detailQuery.isLoading ? (
+            <div className="mt-6">
+              <LoadingState rows={4} />
+            </div>
+          ) : detailQuery.isError ? (
+            <div className="mt-6">
               <ErrorState
-                title="Could not load inspection details"
+                title="Unable to load inspection details"
                 error={detailQuery.error}
                 onRetry={() => void detailQuery.refetch()}
               />
-            ) : detailQuery.data ? (
-              <>
-                <div className="rounded-lg border border-border bg-raised/50 p-4 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-heading text-sm font-semibold text-foreground">
-                      {detailQuery.data.title}
-                    </h3>
-                    <StatusBadge status={detailQuery.data.status} />
-                  </div>
-                  <p className="font-mono text-xs text-muted-foreground break-all">
-                    ID: {detailQuery.data.id}
+            </div>
+          ) : detailQuery.data ? (
+            <div className="mt-6 space-y-5 text-sm">
+              <div>
+                <div className="flex items-center gap-2">
+                  <StatusBadge status={detailQuery.data.status} />
+                  <span className="text-xs text-muted-foreground">
+                    {formatDateTime(detailQuery.data.created_at)}
+                  </span>
+                </div>
+                <h3 className="mt-2 font-heading text-base font-semibold">
+                  {detailQuery.data.title}
+                </h3>
+                {detailQuery.data.road_name_snapshot && (
+                  <p className="text-xs text-muted-foreground">
+                    Location: {detailQuery.data.road_name_snapshot}
                   </p>
-                  {detailQuery.data.description && (
-                    <p className="text-xs leading-relaxed text-foreground">
-                      {detailQuery.data.description}
-                    </p>
-                  )}
-                </div>
+                )}
+                {detailQuery.data.description && (
+                  <p className="mt-2 text-xs leading-relaxed text-foreground">
+                    {detailQuery.data.description}
+                  </p>
+                )}
+              </div>
 
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-md border border-border p-3">
-                    <span className="block text-xs text-muted-foreground">
-                      Road Corridor
-                    </span>
-                    <span className="mt-0.5 block font-medium text-foreground">
-                      {detailQuery.data.road_name_snapshot || "Unspecified"}
-                    </span>
-                  </div>
-                  <div className="rounded-md border border-border p-3">
-                    <span className="block text-xs text-muted-foreground">
-                      Capture Source
-                    </span>
-                    <span className="mt-0.5 block font-mono text-foreground">
-                      {detailQuery.data.capture_source.replace(/_/g, " ")}
-                    </span>
-                  </div>
-                  <div className="rounded-md border border-border p-3">
-                    <span className="block text-xs text-muted-foreground">
-                      Inspector
-                    </span>
-                    <span className="mt-0.5 block font-medium text-foreground">
-                      {detailQuery.data.inspector_name || "Unassigned"}
-                    </span>
-                  </div>
-                  <div className="rounded-md border border-border p-3">
-                    <span className="block text-xs text-muted-foreground">
-                      GPS Coordinates
-                    </span>
-                    <span className="mt-0.5 inline-flex items-center gap-1 font-mono tabular-nums text-foreground">
-                      <MapPin className="size-3.5 text-accent" aria-hidden="true" />
-                      {detailQuery.data.latitude !== null &&
-                      detailQuery.data.longitude !== null
-                        ? `${detailQuery.data.latitude.toFixed(4)}, ${detailQuery.data.longitude.toFixed(4)}`
-                        : "Not tagged"}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-heading text-xs font-semibold text-foreground">
-                      Attached Media ({detailQuery.data.images.length})
-                    </h4>
-                    <StatusBadge status="not_integrated" label="CV Pipeline: Stub" />
-                  </div>
-
-                  {detailQuery.data.images.length === 0 ? (
-                    <EmptyState
-                      icon={FileImage}
-                      title="No media files attached"
-                      description="Attach an image or video directly to this inspection record."
-                      actionLabel="Attach Media to Record"
-                      onAction={() => {
-                        setAttachToInspectionId(detailQuery.data.id);
-                        setIntakeTab("upload");
-                        setSelectedInspectionId(null);
-                      }}
-                    />
-                  ) : (
-                    <div className="space-y-2">
-                      {detailQuery.data.images.map((img) => (
-                        <div
-                          key={img.id}
-                          className="rounded-md border border-border bg-card p-3 space-y-1.5 text-xs"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="truncate font-medium text-foreground">
-                              {img.original_filename}
-                            </span>
-                            <StatusBadge
-                              status={img.calibration_status || "uncalibrated"}
-                            />
-                          </div>
-                          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums">
-                            <span>{img.mime_type}</span>
-                            <span>{formatBytes(img.file_size_bytes)}</span>
-                            <span>backend: {img.storage_backend}</span>
-                          </div>
-                          <p className="font-mono text-xs text-muted-foreground break-all">
-                            key: {img.storage_key}
-                          </p>
-                          <p className="font-mono text-xs text-muted-foreground break-all">
-                            sha256: {img.sha256_checksum}
-                          </p>
+              <div>
+                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Uploaded Media ({detailQuery.data.images.length})
+                </h4>
+                <div className="space-y-3">
+                  {detailQuery.data.images.map((img) => {
+                    const url = resolveBackendMediaUrl(img.download_url_hint);
+                    return (
+                      <div
+                        key={img.id}
+                        className="overflow-hidden rounded-md border border-border bg-card"
+                      >
+                        {url && img.media_type === "image" && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={url}
+                            alt={img.original_filename}
+                            className="max-h-56 w-full object-cover"
+                          />
+                        )}
+                        <div className="flex items-center justify-between px-3 py-2 text-xs">
+                          <span className="truncate font-medium">
+                            {img.original_filename}
+                          </span>
+                          <span className="font-mono text-muted-foreground">
+                            {formatBytes(img.file_size_bytes)}
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                  )}
+                      </div>
+                    );
+                  })}
                 </div>
+              </div>
 
-                <div className="flex flex-wrap gap-2 pt-3 border-t border-border">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setAttachToInspectionId(detailQuery.data.id);
-                      setIntakeTab("upload");
-                      setSelectedInspectionId(null);
-                      toast.info("Uploader bound to inspection ID");
-                    }}
-                  >
-                    <UploadCloud className="size-3.5" aria-hidden="true" />
-                    <span>Attach More Media</span>
-                  </Button>
-                  <Button variant="outline" size="sm" asChild>
-                    <Link href="/ai-assistant">
-                      <span>Ask AI Assistant</span>
-                    </Link>
-                  </Button>
-                </div>
-              </>
-            ) : null}
-          </div>
+              <div className="flex flex-wrap gap-2 pt-2">
+                <Button asChild variant="primary" size="sm">
+                  <Link href="/potholes">Open Potholes Log</Link>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/reports">View Reports</Link>
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </SheetContent>
       </Sheet>
     </motion.div>

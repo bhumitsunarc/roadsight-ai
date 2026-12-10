@@ -416,14 +416,8 @@ export function EstimatesWorkspace() {
   return (
     <motion.div {...motionProps} className="space-y-6">
       <PageHeader
-        title="Material Estimation Studio"
-        description="Deterministic volume, compacted tonnage, allowance factor, and cost calculator powered by Python physics"
-        badge={
-          <StatusBadge
-            status="operational"
-            label="Deterministic Python Engine — Zero LLM Math"
-          />
-        }
+        title="Material Calculator"
+        description="Calculate exact repair material weight in kilograms, tonnage, and estimated cost from pothole dimensions"
         actions={
           <>
             <Button
@@ -455,10 +449,9 @@ export function EstimatesWorkspace() {
         {/* Left 5-col: React Hook Form + Zod Inputs */}
         <Card className="lg:col-span-5">
           <CardHeader>
-            <CardTitle>Geometry &amp; Material Parameters</CardTitle>
+            <CardTitle>Patch Dimensions &amp; Material</CardTitle>
             <CardDescription>
-              Submits directly to{" "}
-              <code className="font-mono text-xs">POST /api/v1/estimates/calculate</code>
+              Enter pothole size and repair material settings
             </CardDescription>
           </CardHeader>
           <CardContent>

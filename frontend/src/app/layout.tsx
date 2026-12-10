@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Fira_Code, Fira_Sans, Plus_Jakarta_Sans } from "next/font/google";
-import "leaflet/dist/leaflet.css";
 import "./globals.css";
 import { AppShell } from "@/components/layout/AppShell";
 import { Providers } from "@/app/providers";

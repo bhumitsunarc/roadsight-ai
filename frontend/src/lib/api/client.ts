@@ -5,6 +5,15 @@ export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, "") ||
   "http://localhost:8000";
 
+export function resolveBackendMediaUrl(
+  path: string | null | undefined
+): string | null {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return `${API_BASE_URL}${normalized}`;
+}
+
 export const apiClient = axios.create({
   baseURL: `${API_BASE_URL}/api/v1`,
   timeout: 30000,

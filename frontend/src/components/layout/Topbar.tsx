@@ -3,14 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Cpu, Menu, Plus, ScanLine } from "lucide-react";
+import { Menu, Plus, ScanLine } from "lucide-react";
 import { AuthBadge } from "@/components/layout/AuthBadge";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { ALL_NAV_ITEMS, isNavItemActive } from "@/components/layout/nav-items";
 import { NotificationsPopover } from "@/components/layout/NotificationsPopover";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { Button } from "@/components/ui/button";
-import { useAiStatusQuery, useHealthQuery } from "@/lib/api/endpoints";
 import { cn } from "@/lib/utils";
 import { useAppDispatch } from "@/store";
 import { setMobileNavOpen } from "@/store/slices/uiSlice";
@@ -18,17 +17,10 @@ import { setMobileNavOpen } from "@/store/slices/uiSlice";
 export function Topbar() {
   const pathname = usePathname() || "/";
   const dispatch = useAppDispatch();
-  const healthQuery = useHealthQuery();
-  const aiStatusQuery = useAiStatusQuery();
-
-  const apiHealthy =
-    healthQuery.isSuccess && healthQuery.data?.status === "healthy";
-  const apiOffline = healthQuery.isError;
-  const geminiReady = Boolean(aiStatusQuery.data?.gemini?.configured);
 
   return (
     <header className="print:hidden sticky top-0 z-30 border-b border-border bg-card">
-      {/* Upper Command Utility Band */}
+      {/* Upper Utility Bar */}
       <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-3">
           <Button
@@ -57,8 +49,8 @@ export function Topbar() {
               <span className="block truncate font-heading text-sm font-semibold tracking-tight text-foreground">
                 RoadSight AI
               </span>
-              <span className="hidden sm:block truncate font-mono text-xs leading-none text-muted-foreground">
-                Survey &amp; Repair
+              <span className="hidden sm:block truncate text-xs leading-none text-muted-foreground">
+                Road Repair Planner
               </span>
             </div>
           </Link>
@@ -74,48 +66,10 @@ export function Topbar() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Link
-            href="/settings"
-            title="View backend, database, and AI subsystem diagnostics"
-            className="hidden md:inline-flex h-8 items-center gap-2 rounded-md border border-border bg-raised/70 px-2.5 text-xs text-muted-foreground transition-colors duration-150 hover:bg-raised hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-2 rounded-full",
-                apiHealthy
-                  ? "bg-emerald-600 dark:bg-emerald-400"
-                  : apiOffline
-                    ? "bg-red-600 dark:bg-red-400"
-                    : "bg-amber-600 dark:bg-amber-400"
-              )}
-            />
-            <span className="font-mono text-xs tabular-nums text-foreground">
-              {healthQuery.isLoading
-                ? "API…"
-                : apiHealthy
-                  ? "API Online"
-                  : "API Offline"}
-            </span>
-            <span className="h-3 w-px bg-border" aria-hidden="true" />
-            <Cpu
-              className="size-3.5 shrink-0 text-muted-foreground"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <span className="font-mono text-xs">
-              {aiStatusQuery.isLoading
-                ? "AI…"
-                : geminiReady
-                  ? "Gemini Ready"
-                  : "Gemini Off"}
-            </span>
-          </Link>
-
           <Button asChild variant="accent" size="sm" className="hidden sm:inline-flex">
             <Link href="/inspections">
               <Plus className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-              <span>Upload</span>
+              <span>Upload Photo</span>
             </Link>
           </Button>
 

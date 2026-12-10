@@ -156,3 +156,72 @@ class InspectionUploadResponse(BaseModel):
     storage_key: str
     status: str
     cv_pipeline_status: CVPipelineStatus
+
+
+class AnalyzedMaterialItem(BaseModel):
+    """Deterministic material calculation item produced after image analysis."""
+
+    material_code: str
+    material_name: str
+    role: Literal["primary_fill", "bonding_coat"]
+    mass_kg: float = Field(ge=0.0)
+    mass_tonnes: float = Field(ge=0.0)
+    volume_m3: float = Field(ge=0.0)
+    compacted_density_kg_m3: float = Field(gt=0.0)
+    compaction_allowance_pct: float = Field(ge=0.0)
+    wastage_allowance_pct: float = Field(ge=0.0)
+    applicable_allowance_factor: float = Field(ge=1.0)
+    price_per_kg: float = Field(ge=0.0)
+    estimated_cost: float = Field(ge=0.0)
+    currency: str = "USD"
+
+
+class AnalyzedMeasurementSummary(BaseModel):
+    """AI-analyzed geometric dimensions stored with each logged pothole."""
+
+    length_m: float = Field(gt=0.0)
+    width_m: float = Field(gt=0.0)
+    depth_m: float = Field(gt=0.0)
+    surface_area_m2: float = Field(gt=0.0)
+    volume_m3: float = Field(gt=0.0)
+    shape_mode: Literal["rectangular", "elliptical"]
+    verification_status: str = "estimated"
+    calibration_status: str = "uncalibrated"
+
+
+class RagCitationSummary(BaseModel):
+    """Grounded repair guideline snippet retrieved from knowledge_documents."""
+
+    document_id: str
+    document_title: str
+    source_filename: str
+    content: str
+    score: float = Field(ge=0.0, le=1.0)
+
+
+class PotholeImageAnalysisResponse(BaseModel):
+    """Output of photo upload -> RAG lookup -> Vision AI -> material calc -> log & report."""
+
+    inspection_id: UUID
+    image_id: UUID
+    image_url: str
+    pothole_id: UUID | None = None
+    measurement_id: UUID | None = None
+    estimate_id: UUID | None = None
+    report_id: UUID | None = None
+    pothole_detected: bool
+    damage_type: str
+    severity: Literal["critical", "high", "medium", "low"]
+    confidence_score: float = Field(ge=0.0, le=1.0)
+    condition_summary: str
+    material_rationale: str
+    recommended_repair_steps: list[str] = Field(default_factory=list)
+    measurements: AnalyzedMeasurementSummary | None = None
+    materials: list[AnalyzedMaterialItem] = Field(default_factory=list)
+    total_mass_kg: float = Field(ge=0.0)
+    total_estimated_cost: float = Field(ge=0.0)
+    currency: str = "USD"
+    rag_context_used: bool = False
+    rag_citations: list[RagCitationSummary] = Field(default_factory=list)
+    model_used: str | None = None
+

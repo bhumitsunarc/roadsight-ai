@@ -22,10 +22,14 @@ import type {
   InspectionListResponse,
   InspectionUploadMetadata,
   InspectionUploadResponse,
+  KnowledgeDocumentRecord,
+  KnowledgeDocumentUploadResponse,
   MeasurementCreateRequest,
   MeasurementRecord,
   PotholeCreateRequest,
+  PotholeImageAnalysisResponse,
   PotholeRecord,
+  PotholeUpdateRequest,
   ProjectCreateRequest,
   ProjectRecord,
   ReportCreateRequest,
@@ -50,6 +54,8 @@ export const queryKeys = {
   measurements: (params?: { page?: number; page_size?: number; pothole_id?: string }) =>
     ["measurements", params ?? {}] as const,
   reports: (page = 1, pageSize = 50) => ["reports", page, pageSize] as const,
+  knowledgeDocuments: (page = 1, pageSize = 50) =>
+    ["knowledge", "documents", page, pageSize] as const,
 };
 
 export async function fetchHealth(): Promise<HealthResponse> {
@@ -440,6 +446,149 @@ export function useCreateReportMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["reports"] });
+    },
+  });
+}
+
+export function useAnalyzePotholeMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    PotholeImageAnalysisResponse,
+    ApiError,
+    {
+      file: File;
+      roadName?: string;
+      title?: string;
+      materialCode?: string;
+      visionModel?: string;
+      currency?: string;
+      notes?: string;
+      onProgress?: (percent: number) => void;
+    }
+  >({
+    mutationFn: async ({
+      file,
+      roadName,
+      title,
+      materialCode,
+      visionModel,
+      currency,
+      notes,
+      onProgress,
+    }) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      if (roadName?.trim()) formData.append("road_name", roadName.trim());
+      if (title?.trim()) formData.append("title", title.trim());
+      if (materialCode?.trim()) formData.append("material_code", materialCode.trim());
+      if (visionModel?.trim() && visionModel !== "auto") {
+        formData.append("vision_model", visionModel.trim());
+      }
+      if (currency?.trim()) formData.append("currency", currency.trim());
+      if (notes?.trim()) formData.append("notes", notes.trim());
+
+      const { data } = await apiClient.post<PotholeImageAnalysisResponse>(
+        "/inspections/analyze-pothole",
+        formData,
+        {
+          headers: { "Content-Type": "multipart/form-data" },
+          timeout: 120000,
+          onUploadProgress: (evt) => {
+            if (onProgress && evt.total && evt.total > 0) {
+              onProgress(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+            }
+          },
+        }
+      );
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["inspections"] });
+      queryClient.invalidateQueries({ queryKey: ["potholes"] });
+      queryClient.invalidateQueries({ queryKey: ["measurements"] });
+      queryClient.invalidateQueries({ queryKey: ["reports"] });
+    },
+  });
+}
+
+export function useUpdatePotholeMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    IDResponse,
+    ApiError,
+    { potholeId: string; payload: PotholeUpdateRequest }
+  >({
+    mutationFn: async ({ potholeId, payload }) => {
+      const { data } = await apiClient.patch<IDResponse>(
+        `/potholes/${potholeId}`,
+        payload
+      );
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["potholes"] });
+    },
+  });
+}
+
+export function useDeletePotholeMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<void, ApiError, string>({
+    mutationFn: async (potholeId) => {
+      await apiClient.delete(`/potholes/${potholeId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["potholes"] });
+    },
+  });
+}
+
+export function useKnowledgeDocumentsQuery(page = 1, pageSize = 50) {
+  return useQuery<GenericListResponse<KnowledgeDocumentRecord>, ApiError>({
+    queryKey: queryKeys.knowledgeDocuments(page, pageSize),
+    queryFn: async () => {
+      const { data } = await apiClient.get<
+        GenericListResponse<KnowledgeDocumentRecord>
+      >("/knowledge/documents", { params: { page, page_size: pageSize } });
+      return data;
+    },
+    retry: 1,
+  });
+}
+
+export function useUploadKnowledgeDocumentMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    KnowledgeDocumentUploadResponse,
+    ApiError,
+    { file: File; title?: string; documentType?: string }
+  >({
+    mutationFn: async ({ file, title, documentType }) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      if (title?.trim()) formData.append("title", title.trim());
+      if (documentType?.trim()) formData.append("document_type", documentType.trim());
+      const { data } = await apiClient.post<KnowledgeDocumentUploadResponse>(
+        "/knowledge/documents/upload",
+        formData,
+        { headers: { "Content-Type": "multipart/form-data" }, timeout: 60000 }
+      );
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["knowledge", "documents"] });
+    },
+  });
+}
+
+export function useDeleteKnowledgeDocumentMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<void, ApiError, string>({
+    mutationFn: async (docId) => {
+      await apiClient.delete(`/knowledge/documents/${docId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["knowledge", "documents"] });
     },
   });
 }

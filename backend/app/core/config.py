@@ -51,9 +51,15 @@ class Settings(BaseSettings):
 
     # Google Gemini AI Service
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
-    GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
+    GEMINI_MODEL: str = "gemini-3.5-flash"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
     GEMINI_RATE_LIMIT_RPM: int = Field(default=30, ge=1, le=6000)
+
+    # Optional OpenAI-Compatible Vision Provider (OpenAI, OpenRouter, Groq, Ollama)
+    VISION_PROVIDER: Literal["auto", "gemini", "openai_compatible"] = "auto"
+    VISION_API_BASE_URL: str = ""
+    VISION_API_KEY: str = ""
+    VISION_MODEL: str = ""
 
     # Logging
     LOG_LEVEL: str = "INFO"

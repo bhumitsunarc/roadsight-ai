@@ -1,13 +1,9 @@
 import {
   AlertTriangle,
-  Bot,
   Calculator,
   Camera,
   FileText,
-  FolderKanban,
   LayoutDashboard,
-  MapPin,
-  Ruler,
   Settings,
   type LucideIcon,
 } from "lucide-react";
@@ -27,7 +23,7 @@ export interface NavGroup {
 
 export const NAV_GROUPS: NavGroup[] = [
   {
-    title: "Operations",
+    title: "Inspection Workflow",
     items: [
       {
         label: "Dashboard",
@@ -36,7 +32,8 @@ export const NAV_GROUPS: NavGroup[] = [
         matchPaths: ["/", "/dashboard"],
       },
       {
-        label: "Inspections",
+        label: "Upload & Analyze",
+        shortLabel: "Inspections",
         href: "/inspections",
         icon: Camera,
       },
@@ -46,22 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: AlertTriangle,
       },
       {
-        label: "Road Map",
-        href: "/road-map",
-        icon: MapPin,
-      },
-    ],
-  },
-  {
-    title: "Engineering",
-    items: [
-      {
-        label: "Measurements",
-        href: "/measurements",
-        icon: Ruler,
-      },
-      {
-        label: "Material Estimation",
+        label: "Material Calculator",
         shortLabel: "Estimates",
         href: "/estimates",
         icon: Calculator,
@@ -71,22 +53,11 @@ export const NAV_GROUPS: NavGroup[] = [
         href: "/reports",
         icon: FileText,
       },
-      {
-        label: "Projects & Roads",
-        shortLabel: "Projects",
-        href: "/projects",
-        icon: FolderKanban,
-      },
     ],
   },
   {
-    title: "Intelligence & System",
+    title: "Preferences",
     items: [
-      {
-        label: "AI Assistant",
-        href: "/ai-assistant",
-        icon: Bot,
-      },
       {
         label: "Settings",
         href: "/settings",
@@ -99,7 +70,8 @@ export const NAV_GROUPS: NavGroup[] = [
 export const ALL_NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 
 export function isNavItemActive(pathname: string, item: NavItem): boolean {
-  if (item.matchPaths?.includes(pathname)) return true;
-  if (item.href === "/dashboard" && pathname === "/") return true;
+  if (item.matchPaths && item.matchPaths.includes(pathname)) {
+    return true;
+  }
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }

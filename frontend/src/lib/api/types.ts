@@ -357,10 +357,25 @@ export interface RoadCreateRequest {
   start_lng?: number | null;
 }
 
+export interface PotholeLatestEstimate {
+  id?: string;
+  material_code: string;
+  material_name: string;
+  mass_kg: number;
+  estimated_cost: number;
+  currency: string;
+  compacted_density_kg_m3?: number;
+  compaction_allowance_pct?: number;
+  wastage_allowance_pct?: number;
+  breakdown_json?: Record<string, unknown> | null;
+}
+
 export interface PotholeRecord {
   id: string;
   inspection_id: string;
   image_id: string | null;
+  image_url?: string | null;
+  road_name?: string | null;
   road_id: string | null;
   label: string;
   severity: "critical" | "high" | "medium" | "low" | string;
@@ -372,8 +387,100 @@ export interface PotholeRecord {
   longitude: number | null;
   repair_status: "open" | "scheduled" | "in_progress" | "repaired" | string;
   notes: string | null;
+  latest_measurement?: MeasurementRecord | null;
+  latest_estimate?: PotholeLatestEstimate | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface PotholeUpdateRequest {
+  repair_status?: string;
+  severity?: string;
+  notes?: string | null;
+}
+
+export interface AnalyzedMaterialItem {
+  material_code: string;
+  material_name: string;
+  role: "primary_fill" | "bonding_coat";
+  mass_kg: number;
+  mass_tonnes: number;
+  volume_m3: number;
+  compacted_density_kg_m3: number;
+  compaction_allowance_pct: number;
+  wastage_allowance_pct: number;
+  applicable_allowance_factor: number;
+  price_per_kg: number;
+  estimated_cost: number;
+  currency: string;
+}
+
+export interface AnalyzedMeasurementSummary {
+  length_m: number;
+  width_m: number;
+  depth_m: number;
+  surface_area_m2: number;
+  volume_m3: number;
+  shape_mode: "rectangular" | "elliptical";
+  verification_status: string;
+  calibration_status: string;
+}
+
+export interface RagCitationSummary {
+  document_id: string;
+  document_title: string;
+  source_filename: string;
+  content: string;
+  score: number;
+}
+
+export interface PotholeImageAnalysisResponse {
+  inspection_id: string;
+  image_id: string;
+  image_url: string;
+  pothole_id: string | null;
+  measurement_id: string | null;
+  estimate_id: string | null;
+  report_id: string | null;
+  pothole_detected: boolean;
+  damage_type: string;
+  severity: "critical" | "high" | "medium" | "low";
+  confidence_score: number;
+  condition_summary: string;
+  material_rationale: string;
+  recommended_repair_steps: string[];
+  measurements: AnalyzedMeasurementSummary | null;
+  materials: AnalyzedMaterialItem[];
+  total_mass_kg: number;
+  total_estimated_cost: number;
+  currency: string;
+  rag_context_used: boolean;
+  rag_citations: RagCitationSummary[];
+  model_used?: string | null;
+}
+
+export interface KnowledgeDocumentRecord {
+  id: string;
+  title: string;
+  document_type: string;
+  source_filename: string;
+  mime_type: string;
+  ingestion_status: string;
+  chunk_count: number;
+  jurisdiction: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeDocumentUploadResponse {
+  id: string;
+  title: string;
+  source_filename: string;
+  document_type: string;
+  ingestion_status: string;
+  chunk_count: number;
+  embedding_status: string;
+  message: string;
 }
 
 export interface PotholeCreateRequest {

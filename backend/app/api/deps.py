@@ -13,7 +13,7 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import DatabaseUnavailableError
 from app.db.session import get_session_factory
 from app.services.agents import AgentOrchestrator
-from app.services.ai import GeminiService
+from app.services.ai import GeminiService, VisionAnalysisService
 from app.services.estimation import MaterialEstimationEngine
 from app.services.rag import GeminiEmbeddingProvider, RAGPipeline
 from app.storage import StorageBackend, get_storage_backend
@@ -101,6 +101,14 @@ def get_rag_pipeline(
         embedding_provider=GeminiEmbeddingProvider(settings=settings),
         gemini_service=gemini_service,
     )
+
+
+def get_vision_service(
+    settings: Settings = Depends(get_app_settings),
+    gemini_service: GeminiService = Depends(get_gemini_service),
+) -> VisionAnalysisService:
+    """Return VisionAnalysisService for Gemini and OpenAI-compatible vision APIs."""
+    return VisionAnalysisService(settings=settings, gemini_service=gemini_service)
 
 
 def get_agent_orchestrator(
