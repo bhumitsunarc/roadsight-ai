@@ -125,6 +125,14 @@ export function InspectionsWorkspace() {
   const [preferredMaterial, setPreferredMaterial] = React.useState<string>("auto");
   const [visionModel, setVisionModel] = React.useState<string>("auto");
   const [notes, setNotes] = React.useState("");
+  const [showCalibrationOpts, setShowCalibrationOpts] = React.useState(false);
+  const [surfaceCondition, setSurfaceCondition] = React.useState("unknown");
+  const [roadSurfaceType, setRoadSurfaceType] = React.useState("asphalt");
+  const [repairUrgency, setRepairUrgency] = React.useState("permanent");
+  const [baseLayerDamaged, setBaseLayerDamaged] = React.useState(false);
+  const [manualLengthM, setManualLengthM] = React.useState("");
+  const [manualWidthM, setManualWidthM] = React.useState("");
+  const [manualDepthM, setManualDepthM] = React.useState("");
   const [analysisResult, setAnalysisResult] =
     React.useState<PotholeImageAnalysisResponse | null>(null);
 
@@ -199,6 +207,13 @@ export function InspectionsWorkspace() {
         visionModel,
         currency: workspaceCurrency || "USD",
         notes: notes.trim() || undefined,
+        surfaceCondition,
+        roadSurfaceType,
+        repairUrgency,
+        baseLayerDamaged,
+        manualLengthM: manualLengthM.trim() ? Number(manualLengthM) : undefined,
+        manualWidthM: manualWidthM.trim() ? Number(manualWidthM) : undefined,
+        manualDepthM: manualDepthM.trim() ? Number(manualDepthM) : undefined,
         onProgress: setUploadProgress,
       });
 
@@ -446,6 +461,120 @@ export function InspectionsWorkspace() {
                 />
               </div>
 
+              <div className="rounded-md border border-border bg-raised/20 p-3">
+                <button
+                  type="button"
+                  onClick={() => setShowCalibrationOpts((prev) => !prev)}
+                  className="flex w-full items-center justify-between text-xs font-medium text-foreground"
+                >
+                  <span>Site Conditions &amp; Field Measurements (optional)</span>
+                  <span className="text-muted-foreground">
+                    {showCalibrationOpts ? "Hide" : "Configure"}
+                  </span>
+                </button>
+
+                {showCalibrationOpts && (
+                  <div className="mt-3 space-y-3 border-t border-border pt-3 text-xs">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                      <div className="space-y-1">
+                        <Label htmlFor="site-moisture" className="text-xs">
+                          Moisture
+                        </Label>
+                        <Select value={surfaceCondition} onValueChange={setSurfaceCondition}>
+                          <SelectTrigger id="site-moisture" className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="unknown">Auto-detect</SelectItem>
+                            <SelectItem value="dry">Dry</SelectItem>
+                            <SelectItem value="damp">Damp</SelectItem>
+                            <SelectItem value="wet">Wet</SelectItem>
+                            <SelectItem value="standing_water">Standing Water</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label htmlFor="site-surface" className="text-xs">
+                          Road Surface
+                        </Label>
+                        <Select value={roadSurfaceType} onValueChange={setRoadSurfaceType}>
+                          <SelectTrigger id="site-surface" className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="asphalt">Asphalt</SelectItem>
+                            <SelectItem value="concrete">Concrete</SelectItem>
+                            <SelectItem value="composite">Composite</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label htmlFor="site-urgency" className="text-xs">
+                          Repair Type
+                        </Label>
+                        <Select value={repairUrgency} onValueChange={setRepairUrgency}>
+                          <SelectTrigger id="site-urgency" className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="permanent">Permanent</SelectItem>
+                            <SelectItem value="temporary">Temporary</SelectItem>
+                            <SelectItem value="emergency">Emergency</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs text-foreground">
+                      <input
+                        type="checkbox"
+                        checked={baseLayerDamaged}
+                        onChange={(e) => setBaseLayerDamaged(e.target.checked)}
+                        className="rounded border-border"
+                      />
+                      <span>Base layer / crushed aggregate course exposed or damaged</span>
+                    </label>
+
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] font-medium text-muted-foreground">
+                        Measured Dimensions on-site in meters (leave blank for approximate AI visual estimate)
+                      </span>
+                      <div className="grid grid-cols-3 gap-2">
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0.05"
+                          placeholder="Length (m)"
+                          value={manualLengthM}
+                          onChange={(e) => setManualLengthM(e.target.value)}
+                          className="h-8 text-xs font-mono"
+                        />
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0.05"
+                          placeholder="Width (m)"
+                          value={manualWidthM}
+                          onChange={(e) => setManualWidthM(e.target.value)}
+                          className="h-8 text-xs font-mono"
+                        />
+                        <Input
+                          type="number"
+                          step="0.005"
+                          min="0.01"
+                          placeholder="Depth (m)"
+                          value={manualDepthM}
+                          onChange={(e) => setManualDepthM(e.target.value)}
+                          className="h-8 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {analyzeMutation.isPending && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -527,13 +656,62 @@ export function InspectionsWorkspace() {
 
                 {analysisResult.pothole_detected && analysisResult.measurements && (
                   <>
+                    {/* Uncalibrated Warning Banner */}
+                    {(analysisResult.measurements.calibration_status === "uncalibrated" ||
+                      (analysisResult.warnings && analysisResult.warnings.length > 0)) && (
+                      <Alert variant="warning">
+                        <AlertTriangle className="size-4" />
+                        <AlertTitle>Approximate Uncalibrated Dimensions</AlertTitle>
+                        <AlertDescription>
+                          {analysisResult.warnings?.[0] ||
+                            "Measurements come from a single uncalibrated RGB photo and are approximate only. Verify on-site before dispatching material."}
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
+                    {/* Recommended Repair Method */}
+                    {analysisResult.recommended_method && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-raised/20 px-3.5 py-2.5 text-xs">
+                        <div>
+                          <span className="text-muted-foreground">Recommended Method: </span>
+                          <strong className="text-foreground">
+                            {analysisResult.recommended_method}
+                          </strong>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={analysisResult.measurements.verification_status} />
+                          <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
+                            Dim. confidence:{" "}
+                            {Math.round(
+                              (analysisResult.measurement_confidence ??
+                                analysisResult.measurements.measurement_confidence ??
+                                0.4) * 100
+                            )}
+                            %
+                          </Badge>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Dimensions */}
                     <div>
-                      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        <Ruler className="size-3.5" aria-hidden="true" />
-                        <span>AI-Analyzed Dimensions (Estimated)</span>
+                      <h3 className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        <span className="flex items-center gap-1.5">
+                          <Ruler className="size-3.5" aria-hidden="true" />
+                          <span>
+                            Dimensions (
+                            {analysisResult.measurements.verification_status ===
+                            "physically_verified"
+                              ? "Physically Verified"
+                              : "Approximate Estimate"}
+                            )
+                          </span>
+                        </span>
+                        <span className="font-mono lowercase">
+                          {analysisResult.measurements.shape_mode.replace(/_/g, " ")}
+                        </span>
                       </h3>
-                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
                         <div className="rounded-md border border-border bg-card p-3">
                           <div className="text-xs text-muted-foreground">Length</div>
                           <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
@@ -550,6 +728,12 @@ export function InspectionsWorkspace() {
                           <div className="text-xs text-muted-foreground">Depth</div>
                           <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
                             {Math.round(analysisResult.measurements.depth_m * 1000)} mm
+                          </div>
+                        </div>
+                        <div className="rounded-md border border-border bg-card p-3">
+                          <div className="text-xs text-muted-foreground">Area</div>
+                          <div className="mt-0.5 font-mono text-base font-semibold tabular-nums">
+                            {analysisResult.measurements.surface_area_m2.toFixed(3)} m²
                           </div>
                         </div>
                         <div className="rounded-md border border-border bg-card p-3">
@@ -581,27 +765,43 @@ export function InspectionsWorkspace() {
                           <TableHeader>
                             <TableRow className="bg-muted/40">
                               <TableHead>Material</TableHead>
-                              <TableHead>Purpose</TableHead>
-                              <TableHead className="text-right">Quantity Needed</TableHead>
-                              <TableHead className="text-right">Est. Cost</TableHead>
+                              <TableHead>Basis / Density</TableHead>
+                              <TableHead className="text-right">Allowance</TableHead>
+                              <TableHead className="text-right">Quantity</TableHead>
+                              <TableHead className="text-right">Indicative Cost</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {analysisResult.materials.map((mat) => (
-                              <TableRow key={mat.material_code}>
-                                <TableCell className="font-medium text-foreground">
-                                  {mat.material_name}
+                            {analysisResult.materials.map((mat, idx) => (
+                              <TableRow key={`${mat.material_code}-${idx}`}>
+                                <TableCell>
+                                  <div className="font-medium text-foreground">
+                                    {mat.material_name}
+                                  </div>
+                                  <div className="text-[11px] text-muted-foreground">
+                                    {mat.role === "primary_fill"
+                                      ? "Primary Patch Mix"
+                                      : mat.role === "base_layer"
+                                        ? "Base Layer Course"
+                                        : "Edge Bonding Coat"}
+                                  </div>
                                 </TableCell>
-                                <TableCell className="text-xs text-muted-foreground">
-                                  {mat.role === "primary_fill"
-                                    ? "Primary Patch Mix"
-                                    : "Edge Bonding Coat"}
+                                <TableCell className="font-mono text-xs text-muted-foreground">
+                                  {mat.calculation_basis === "treated_surface_area" &&
+                                  mat.application_rate_kg_m2
+                                    ? `${mat.application_rate_kg_m2.toFixed(2)} kg/m²`
+                                    : `${mat.compacted_density_kg_m3} kg/m³`}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {mat.applicable_allowance_factor.toFixed(2)}×
                                 </TableCell>
                                 <TableCell className="text-right font-mono text-sm font-semibold tabular-nums">
                                   {mat.mass_kg.toFixed(2)} kg
                                 </TableCell>
                                 <TableCell className="text-right font-mono text-xs tabular-nums">
-                                  {formatCurrency(mat.estimated_cost, mat.currency)}
+                                  {mat.price_available === false
+                                    ? "Unavailable"
+                                    : formatCurrency(mat.estimated_cost, mat.currency)}
                                 </TableCell>
                               </TableRow>
                             ))}
@@ -609,6 +809,27 @@ export function InspectionsWorkspace() {
                         </Table>
                       </div>
                     </div>
+
+                    {/* Rule Explanations & Excluded Materials */}
+                    {((analysisResult.recommendation_reasons?.length ?? 0) > 0 ||
+                      (analysisResult.excluded_materials?.length ?? 0) > 0) && (
+                      <div className="rounded-md border border-border bg-card p-3.5 text-xs space-y-2">
+                        <h4 className="font-semibold uppercase tracking-wider text-muted-foreground">
+                          Material Selection Rationale
+                        </h4>
+                        <ul className="list-disc space-y-1 pl-4 text-foreground">
+                          {(analysisResult.recommendation_reasons ?? []).map((r, i) => (
+                            <li key={i}>{r}</li>
+                          ))}
+                        </ul>
+                        {(analysisResult.excluded_materials ?? []).map((ex, i) => (
+                          <p key={i} className="text-muted-foreground">
+                            <strong>Skipped {ex.material_code.replace(/_/g, " ")}:</strong>{" "}
+                            {ex.reason}
+                          </p>
+                        ))}
+                      </div>
+                    )}
 
                     {/* Recommended Steps */}
                     {analysisResult.recommended_repair_steps.length > 0 && (

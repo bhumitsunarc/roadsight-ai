@@ -15,6 +15,7 @@ from app.db.types import GUID
 
 if TYPE_CHECKING:
     from app.models.material import Material
+    from app.models.project import Project
 
 
 class MaterialPrice(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -31,10 +32,18 @@ class MaterialPrice(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
         index=True,
     )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(),
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     region: Mapped[str] = mapped_column(String(120), default="global", nullable=False)
     currency: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
     price_per_kg: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
     supplier_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    price_source: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    is_indicative: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     effective_from: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -42,3 +51,4 @@ class MaterialPrice(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_current: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
 
     material: Mapped[Material] = relationship(back_populates="prices")
+    project: Mapped[Project | None] = relationship()

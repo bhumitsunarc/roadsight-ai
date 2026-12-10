@@ -1,11 +1,11 @@
-"""Measurement ORM model."""
+"""Measurement ORM model with provenance, calibration, and verification metadata."""
 
 from __future__ import annotations
 
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, String
+from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 class Measurement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Physical or estimated dimensional measurement of a pothole."""
+    """Physical or estimated dimensional measurement of a pothole with provenance."""
 
     __tablename__ = "measurements"
     __table_args__ = (
@@ -39,7 +39,10 @@ class Measurement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     surface_area_m2: Mapped[float | None] = mapped_column(Float, nullable=True)
     volume_m3: Mapped[float] = mapped_column(Float, nullable=False)
     methodology: Mapped[str] = mapped_column(
-        String(64), default="rectangular_prism", nullable=False
+        String(64), default="elliptical", nullable=False
+    )
+    measurement_source: Mapped[str] = mapped_column(
+        String(64), default="manual", nullable=False
     )
     verification_status: Mapped[str] = mapped_column(
         String(32), default="estimated", nullable=False, index=True
@@ -47,9 +50,15 @@ class Measurement(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     calibration_status: Mapped[str] = mapped_column(
         String(32), default="uncalibrated", nullable=False
     )
+    calibration_method: Mapped[str | None] = mapped_column(String(64), nullable=True)
     calibration_reference: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    reference_object_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    is_manually_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     confidence_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     pixel_gsd_mm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    assumptions_json: Mapped[list[Any] | dict[str, Any] | None] = mapped_column(
+        JSONDict(), nullable=True
+    )
     raw_inputs_json: Mapped[dict[str, Any] | None] = mapped_column(JSONDict(), nullable=True)
 
     pothole: Mapped[Pothole] = relationship(back_populates="measurements")

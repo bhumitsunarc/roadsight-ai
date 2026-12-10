@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from sqlalchemy import func, or_, select
@@ -20,6 +21,7 @@ from app.api.deps import (
     get_storage,
     get_vision_service,
 )
+from app.api.v1.endpoints.materials import load_db_material_specs
 from app.core.config import Settings
 from app.core.constants import (
     ALLOWED_IMAGE_EXTENSIONS,
@@ -61,7 +63,15 @@ from app.schemas.inspection import (
     PotholeSummary,
 )
 from app.services.ai import VisionAnalysisService
-from app.services.estimation import EstimationRequest, MaterialEstimationEngine
+from app.services.estimation import MaterialEstimationEngine
+from app.services.estimation.recommender import (
+    RepairUrgency,
+    RoadSurfaceType,
+    SurfaceCondition,
+    TrafficLevel,
+    WeatherCondition,
+)
+from app.services.estimation.workflow import evaluate_measurement_and_materials
 from app.services.rag import RAGPipeline
 from app.services.rag.knowledge_retrieval import retrieve_relevant_knowledge
 from app.storage import StorageBackend
@@ -574,6 +584,23 @@ def analyze_pothole_image(
     vision_model: str | None = Form(default=None),
     currency: str = Form(default="USD"),
     notes: str | None = Form(default=None),
+    surface_condition: SurfaceCondition = Form(default="unknown"),
+    road_surface_type: RoadSurfaceType = Form(default="asphalt"),
+    traffic_level: TrafficLevel = Form(default="medium"),
+    repair_urgency: RepairUrgency = Form(default="permanent"),
+    weather_condition: WeatherCondition = Form(default="unknown"),
+    base_layer_damaged: bool = Form(default=False),
+    reference_object_label: str | None = Form(default=None),
+    reference_real_mm: float | None = Form(default=None, gt=0),
+    reference_px: float | None = Form(default=None, gt=0),
+    pothole_length_px: float | None = Form(default=None, gt=0),
+    pothole_width_px: float | None = Form(default=None, gt=0),
+    manual_length_m: float | None = Form(default=None, gt=0),
+    manual_width_m: float | None = Form(default=None, gt=0),
+    manual_depth_m: float | None = Form(default=None, gt=0),
+    geometry_shape_mode: Literal[
+        "auto", "bowl_paraboloid", "elliptical", "rectangular"
+    ] = Form(default="auto"),
     db: Session = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage),
     settings: Settings = Depends(get_app_settings),
@@ -675,6 +702,12 @@ def analyze_pothole_image(
     material_items: list[AnalyzedMaterialItem] = []
     total_mass_kg = 0.0
     total_cost = 0.0
+    measurement_confidence = 0.0
+    recommended_method = ""
+    recommendation_reasons: list[str] = []
+    excluded_materials: list[dict[str, str]] = []
+    bundle_assumptions: list[str] = []
+    bundle_warnings: list[str] = []
 
     try:
         clean_notes = notes.strip()[:2000] if notes and notes.strip() else None
@@ -689,6 +722,22 @@ def analyze_pothole_image(
         db.add(inspection_row)
         db.flush()
 
+        # Derive calibration / measurement provenance honestly
+        has_manual_dims = (
+            manual_length_m is not None
+            and manual_width_m is not None
+            and manual_depth_m is not None
+        )
+        has_ref_scale = (
+            reference_real_mm is not None
+            and reference_px is not None
+            and pothole_length_px is not None
+            and pothole_width_px is not None
+        )
+
+        img_cal_status = (
+            "calibrated" if (has_manual_dims or has_ref_scale) else "uncalibrated"
+        )
         image_row = InspectionImage(
             inspection_id=inspection_id,
             media_type=media_type,
@@ -698,7 +747,7 @@ def analyze_pothole_image(
             sha256_checksum=stored_meta.sha256_checksum,
             storage_backend=stored_meta.backend,
             storage_key=stored_meta.storage_key,
-            calibration_status="uncalibrated",
+            calibration_status=img_cal_status,
         )
         db.add(image_row)
         db.flush()
@@ -706,97 +755,143 @@ def analyze_pothole_image(
         image_url = f"/api/v1/inspections/images/{image_row.id}/content"
 
         if vision_result.pothole_detected:
-            chosen_code = (
-                material_code.strip()
-                if material_code and material_code.strip() in MATERIAL_PRESETS
+            # Resolve provenance and dimensions
+            pixel_gsd_mm: float | None = None
+            if has_manual_dims:
+                assert manual_length_m and manual_width_m and manual_depth_m
+                resolved_len = manual_length_m
+                resolved_wid = manual_width_m
+                resolved_dep = manual_depth_m
+                meas_source = "manual"
+                verif_status: Literal["estimated", "physically_verified"] = "physically_verified"
+                cal_status = "calibrated"
+                cal_method = "field_tape_or_gauge"
+                cal_ref = reference_object_label or "Field physical measurement"
+                is_verified = True
+                raw_conf = 0.95
+            elif has_ref_scale:
+                assert reference_real_mm and reference_px and pothole_length_px and pothole_width_px
+                pixel_gsd_mm = reference_real_mm / reference_px
+                resolved_len = max(0.05, (pothole_length_px * pixel_gsd_mm) / 1000.0)
+                resolved_wid = max(0.05, (pothole_width_px * pixel_gsd_mm) / 1000.0)
+                resolved_dep = manual_depth_m or vision_result.estimated_depth_m
+                meas_source = "reference_scale"
+                verif_status = (
+                    "physically_verified" if manual_depth_m is not None else "estimated"
+                )
+                cal_status = "calibrated"
+                cal_method = "reference_object_scale"
+                cal_ref = (
+                    f"{reference_object_label or 'Reference object'} "
+                    f"({reference_real_mm:.0f} mm = {reference_px:.0f} px)"
+                )
+                is_verified = manual_depth_m is not None
+                raw_conf = 0.88 if manual_depth_m is not None else 0.72
+            else:
+                resolved_len = vision_result.estimated_length_m
+                resolved_wid = vision_result.estimated_width_m
+                resolved_dep = vision_result.estimated_depth_m
+                meas_source = "ai_uncalibrated_rgb"
+                verif_status = "estimated"
+                cal_status = "uncalibrated"
+                cal_method = None
+                cal_ref = "Uncalibrated single RGB image estimate"
+                is_verified = False
+                raw_conf = min(0.45, round(vision_result.confidence_score * 0.5, 2))
+
+            resolved_shape: Literal["bowl_paraboloid", "elliptical", "rectangular"] = (
+                geometry_shape_mode
+                if geometry_shape_mode != "auto"
                 else (
-                    vision_result.recommended_material_code
-                    if vision_result.recommended_material_code in MATERIAL_PRESETS
-                    else "hot_mix_asphalt"
-                )
-            )
-            primary_preset = MATERIAL_PRESETS[chosen_code]
-
-            primary_calc = estimation_engine.calculate(
-                EstimationRequest(
-                    length=vision_result.estimated_length_m,
-                    width=vision_result.estimated_width_m,
-                    depth=vision_result.estimated_depth_m,
-                    dimension_unit="m",
-                    shape_mode=vision_result.shape_mode,
-                    material_code=primary_preset.code,
-                    compacted_density=primary_preset.compacted_density_kg_m3,
-                    density_unit="kg/m3",
-                    material_price=primary_preset.default_price_per_kg,
-                    price_unit="per_kg",
-                    currency=normalized_currency,
-                    compaction_allowance_pct=primary_preset.default_compaction_allowance_pct,
-                    wastage_allowance_pct=primary_preset.default_wastage_allowance_pct,
-                    measurement_verification_status="estimated",
-                    calibration_reference="AI visual estimate from uploaded photo",
+                    "rectangular"
+                    if vision_result.shape_mode == "rectangular"
+                    else "bowl_paraboloid"
                 )
             )
 
-            material_items.append(
-                AnalyzedMaterialItem(
-                    material_code=primary_calc.material_code,
-                    material_name=primary_calc.material_name,
-                    role="primary_fill",
-                    mass_kg=primary_calc.mass_kg,
-                    mass_tonnes=primary_calc.mass_tonnes,
-                    volume_m3=primary_calc.volume_m3,
-                    compacted_density_kg_m3=primary_calc.compacted_density_kg_m3,
-                    compaction_allowance_pct=primary_calc.compaction_allowance_pct,
-                    wastage_allowance_pct=primary_calc.wastage_allowance_pct,
-                    applicable_allowance_factor=primary_calc.applicable_allowance_factor,
-                    price_per_kg=primary_calc.price_per_kg,
-                    estimated_cost=primary_calc.estimated_cost,
-                    currency=primary_calc.currency,
-                )
+            eff_surface_cond = (
+                surface_condition
+                if surface_condition != "unknown"
+                else vision_result.surface_condition_observed
+            )
+            eff_road_type: RoadSurfaceType = (
+                vision_result.road_surface_observed
+                if road_surface_type == "asphalt"
+                and vision_result.road_surface_observed in ("concrete", "composite")
+                else road_surface_type
+            )
+            eff_base_damaged = base_layer_damaged or vision_result.base_layer_damage_visible
+
+            db_specs = load_db_material_specs(db, currency=normalized_currency)
+            preferred_code = (
+                material_code.strip()
+                if material_code and material_code.strip() and material_code != "auto"
+                else None
             )
 
-            # Calculate bonding tack coat for asphalt/bitumen patches
-            if chosen_code in ("hot_mix_asphalt", "cold_mix_asphalt", "polymer_modified_bitumen"):
-                tack_preset = MATERIAL_PRESETS["bitumen_tack_coat"]
-                tack_calc = estimation_engine.calculate(
-                    EstimationRequest(
-                        length=vision_result.estimated_length_m,
-                        width=vision_result.estimated_width_m,
-                        depth=0.00035,  # ~0.35 L/m² standard tack coat film thickness
-                        dimension_unit="m",
-                        shape_mode=vision_result.shape_mode,
-                        material_code=tack_preset.code,
-                        compacted_density=tack_preset.compacted_density_kg_m3,
-                        density_unit="kg/m3",
-                        material_price=tack_preset.default_price_per_kg,
-                        price_unit="per_kg",
-                        currency=normalized_currency,
-                        compaction_allowance_pct=tack_preset.default_compaction_allowance_pct,
-                        wastage_allowance_pct=tack_preset.default_wastage_allowance_pct,
-                        measurement_verification_status="estimated",
-                        calibration_reference="Surface area tack coat bonding allowance",
-                    )
-                )
+            bundle = evaluate_measurement_and_materials(
+                length_m=resolved_len,
+                width_m=resolved_wid,
+                depth_m=resolved_dep,
+                shape_mode=resolved_shape,
+                measurement_source=meas_source,
+                verification_status=verif_status,
+                calibration_status=cal_status,
+                calibration_method=cal_method,
+                calibration_reference=cal_ref,
+                reference_object_label=reference_object_label,
+                is_manually_verified=is_verified,
+                measurement_confidence=raw_conf,
+                surface_condition=eff_surface_cond,
+                road_surface_type=eff_road_type,
+                traffic_level=traffic_level,
+                repair_urgency=repair_urgency,
+                base_layer_damaged=eff_base_damaged,
+                weather_condition=weather_condition,
+                preferred_material_code=preferred_code,
+                currency=normalized_currency,
+                db_specs=db_specs,
+                estimation_engine=estimation_engine,
+            )
+
+            plan = bundle.plan
+            recommended_method = plan.recommended_method
+            recommendation_reasons = plan.reasons
+            excluded_materials = plan.excluded_materials
+            bundle_assumptions = bundle.assumptions
+            bundle_warnings = bundle.warnings
+            measurement_confidence = bundle.measurement_confidence
+            total_mass_kg = plan.total_mass_kg
+            total_cost = plan.total_estimated_cost
+
+            for line in plan.materials:
                 material_items.append(
                     AnalyzedMaterialItem(
-                        material_code=tack_calc.material_code,
-                        material_name=tack_calc.material_name,
-                        role="bonding_coat",
-                        mass_kg=tack_calc.mass_kg,
-                        mass_tonnes=tack_calc.mass_tonnes,
-                        volume_m3=tack_calc.volume_m3,
-                        compacted_density_kg_m3=tack_calc.compacted_density_kg_m3,
-                        compaction_allowance_pct=tack_calc.compaction_allowance_pct,
-                        wastage_allowance_pct=tack_calc.wastage_allowance_pct,
-                        applicable_allowance_factor=tack_calc.applicable_allowance_factor,
-                        price_per_kg=tack_calc.price_per_kg,
-                        estimated_cost=tack_calc.estimated_cost,
-                        currency=tack_calc.currency,
+                        material_code=line.material_code,
+                        material_name=line.material_name,
+                        role=line.role,
+                        calculation_basis=line.calculation_basis,
+                        layer_thickness_m=line.layer_thickness_m,
+                        treated_area_m2=line.treated_area_m2,
+                        application_rate_kg_m2=line.application_rate_kg_m2,
+                        mass_kg=line.mass_kg,
+                        mass_tonnes=line.mass_tonnes,
+                        volume_m3=line.volume_m3,
+                        compacted_density_kg_m3=line.compacted_density_kg_m3,
+                        compaction_allowance_pct=line.compaction_allowance_pct,
+                        wastage_allowance_pct=line.wastage_allowance_pct,
+                        applicable_allowance_factor=line.applicable_allowance_factor,
+                        base_mass_kg=line.base_mass_kg,
+                        price_per_kg=line.price_per_kg,
+                        price_available=line.price_available,
+                        is_indicative_price=line.is_indicative_price,
+                        price_source=line.price_source,
+                        estimated_cost=line.estimated_cost,
+                        currency=line.currency,
+                        formula=line.formula,
+                        suitability_reason=line.suitability_reason,
                     )
                 )
-
-            total_mass_kg = round(sum(m.mass_kg for m in material_items), 3)
-            total_cost = round(sum(m.estimated_cost for m in material_items), 2)
 
             pothole_row = Pothole(
                 inspection_id=inspection_id,
@@ -804,7 +899,7 @@ def analyze_pothole_image(
                 label=vision_result.damage_type[:64] or "pothole",
                 severity=vision_result.severity,
                 confidence_score=vision_result.confidence_score,
-                detection_source="gemini_multimodal",
+                detection_source=model_used or "gemini_multimodal",
                 repair_status="open",
                 notes=vision_result.condition_summary,
             )
@@ -812,28 +907,24 @@ def analyze_pothole_image(
             db.flush()
             pothole_id = pothole_row.id
 
-            half_len = vision_result.estimated_length_m / 2.0
-            half_wid = vision_result.estimated_width_m / 2.0
-            surface_area_m2 = round(
-                (
-                    math.pi * half_len * half_wid
-                    if vision_result.shape_mode == "elliptical"
-                    else vision_result.estimated_length_m * vision_result.estimated_width_m
-                ),
-                6,
-            )
             measurement_row = Measurement(
                 pothole_id=pothole_row.id,
-                length_m=primary_calc.normalized_dimensions_m.length_m,
-                width_m=primary_calc.normalized_dimensions_m.width_m,
-                depth_m=primary_calc.normalized_dimensions_m.depth_m,
-                surface_area_m2=surface_area_m2,
-                volume_m3=primary_calc.volume_m3,
-                methodology=vision_result.shape_mode,
-                verification_status="estimated",
-                calibration_status="uncalibrated",
-                calibration_reference="AI visual estimate from uploaded photo",
-                confidence_score=vision_result.confidence_score,
+                length_m=bundle.length_m,
+                width_m=bundle.width_m,
+                depth_m=bundle.depth_m,
+                surface_area_m2=bundle.surface_area_m2,
+                volume_m3=bundle.volume_m3,
+                methodology=bundle.shape_mode,
+                measurement_source=bundle.measurement_source,
+                verification_status=bundle.verification_status,
+                calibration_status=bundle.calibration_status,
+                calibration_method=bundle.calibration_method,
+                calibration_reference=bundle.calibration_reference,
+                reference_object_label=bundle.reference_object_label,
+                is_manually_verified=bundle.is_manually_verified,
+                confidence_score=bundle.measurement_confidence,
+                pixel_gsd_mm=pixel_gsd_mm,
+                assumptions_json=bundle.assumptions,
             )
             db.add(measurement_row)
             db.flush()
@@ -843,40 +934,51 @@ def analyze_pothole_image(
                 length_m=measurement_row.length_m,
                 width_m=measurement_row.width_m,
                 depth_m=measurement_row.depth_m,
-                surface_area_m2=surface_area_m2,
+                surface_area_m2=bundle.surface_area_m2,
                 volume_m3=measurement_row.volume_m3,
-                shape_mode=vision_result.shape_mode,
-                verification_status="estimated",
-                calibration_status="uncalibrated",
+                shape_mode=bundle.shape_mode,
+                measurement_source=bundle.measurement_source,
+                verification_status=bundle.verification_status,
+                calibration_status=bundle.calibration_status,
+                calibration_method=bundle.calibration_method,
+                calibration_reference=bundle.calibration_reference,
+                is_manually_verified=bundle.is_manually_verified,
+                measurement_confidence=bundle.measurement_confidence,
+                volume_formula=bundle.volume_formula,
             )
 
+            primary_item = material_items[0]
             material_orm = db.scalar(
-                select(Material).where(Material.code == primary_calc.material_code)
+                select(Material).where(Material.code == primary_item.material_code)
             )
             estimate_row = Estimate(
                 inspection_id=inspection_id,
                 pothole_id=pothole_row.id,
                 measurement_id=measurement_row.id,
                 material_id=material_orm.id if material_orm is not None else None,
-                material_code=primary_calc.material_code,
-                material_name=primary_calc.material_name,
-                volume_m3=primary_calc.volume_m3,
-                compacted_density_kg_m3=primary_calc.compacted_density_kg_m3,
-                compaction_allowance_pct=primary_calc.compaction_allowance_pct,
-                wastage_allowance_pct=primary_calc.wastage_allowance_pct,
-                applicable_allowance_factor=primary_calc.applicable_allowance_factor,
-                mass_kg=primary_calc.mass_kg,
-                price_per_kg=Decimal(str(primary_calc.price_per_kg)),
-                estimated_cost=Decimal(str(primary_calc.estimated_cost)),
-                currency=primary_calc.currency,
-                verification_status="estimated",
+                material_code=primary_item.material_code,
+                material_name=primary_item.material_name,
+                volume_m3=bundle.volume_m3,
+                compacted_density_kg_m3=primary_item.compacted_density_kg_m3,
+                compaction_allowance_pct=primary_item.compaction_allowance_pct,
+                wastage_allowance_pct=primary_item.wastage_allowance_pct,
+                applicable_allowance_factor=primary_item.applicable_allowance_factor,
+                mass_kg=primary_item.mass_kg,
+                price_per_kg=Decimal(str(primary_item.price_per_kg)),
+                estimated_cost=Decimal(str(primary_item.estimated_cost)),
+                currency=primary_item.currency,
+                verification_status=bundle.verification_status,
                 breakdown_json={
-                    **primary_calc.breakdown,
+                    "recommended_method": recommended_method,
                     "materials": [item.model_dump() for item in material_items],
+                    "excluded_materials": excluded_materials,
+                    "recommendation_reasons": recommendation_reasons,
                     "total_mass_kg": total_mass_kg,
                     "total_estimated_cost": total_cost,
+                    "warnings": bundle_warnings,
+                    "deterministic_engine": True,
                 },
-                assumptions_json=primary_calc.assumptions,
+                assumptions_json=bundle_assumptions,
             )
             db.add(estimate_row)
             db.flush()
@@ -887,8 +989,10 @@ def analyze_pothole_image(
                 f"{idx + 1}. {step}"
                 for idx, step in enumerate(vision_result.recommended_repair_steps)
             )
+            reasons_md = "\n".join(f"- {r}" for r in recommendation_reasons)
             ai_narrative = (
-                f"{vision_result.material_rationale}\n\n"
+                f"Recommended Method: {recommended_method}\n\n"
+                f"{reasons_md}\n\n"
                 + (f"Recommended Repair Steps:\n{steps_md}" if steps_md else "")
             ).strip()
 
@@ -908,6 +1012,12 @@ def analyze_pothole_image(
                     "damage_type": vision_result.damage_type,
                     "severity": vision_result.severity,
                     "confidence_score": vision_result.confidence_score,
+                    "measurement_confidence": bundle.measurement_confidence,
+                    "recommended_method": recommended_method,
+                    "recommendation_reasons": recommendation_reasons,
+                    "excluded_materials": excluded_materials,
+                    "assumptions": bundle_assumptions,
+                    "warnings": bundle_warnings,
                     "measurements": analyzed_measurement.model_dump(),
                     "materials": [item.model_dump() for item in material_items],
                     "repair_steps": vision_result.recommended_repair_steps,
@@ -949,8 +1059,14 @@ def analyze_pothole_image(
         damage_type=vision_result.damage_type,
         severity=vision_result.severity,
         confidence_score=vision_result.confidence_score,
+        measurement_confidence=measurement_confidence,
+        recommended_method=recommended_method,
         condition_summary=vision_result.condition_summary,
-        material_rationale=vision_result.material_rationale,
+        material_rationale=" ".join(recommendation_reasons) or vision_result.material_rationale,
+        recommendation_reasons=recommendation_reasons,
+        excluded_materials=excluded_materials,
+        assumptions=bundle_assumptions,
+        warnings=bundle_warnings,
         recommended_repair_steps=vision_result.recommended_repair_steps,
         measurements=analyzed_measurement,
         materials=material_items,

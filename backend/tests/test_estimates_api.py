@@ -37,8 +37,8 @@ def test_calculate_estimate_rectangular_elliptical_and_pixel_grid(
         "depth_m": 0.1,
     }
     assert rect["volume_m3"] == pytest.approx(0.05)
-    assert rect["base_mass_kg"] == pytest.approx(117.5)
-    assert rect["mass_kg"] == pytest.approx(117.5 * 1.155)
+    assert rect["base_mass_kg"] == pytest.approx(120.0)
+    assert rect["mass_kg"] == pytest.approx(120.0 * 1.05)
     assert rect["measurement_verification_status"] == "estimated"
     assert rect["breakdown"]["deterministic_engine"] is True
     assert rect["breakdown"]["llm_involved"] is False

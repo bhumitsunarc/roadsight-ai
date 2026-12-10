@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.core.constants import (
     DEFAULT_COMPACTION_ALLOWANCE_PCT,
     DEFAULT_CURRENCY,
+    DEFAULT_TACK_COAT_RATE_KG_M2,
     DEFAULT_WASTAGE_ALLOWANCE_PCT,
     MATERIAL_PRESETS,
     MaterialPresetConstant,
@@ -16,12 +17,13 @@ from app.core.constants import (
 from app.core.exceptions import ValidationAppError
 from app.services.estimation.units import convert_density_to_kg_m3, convert_price_to_per_kg
 
-# Aliases mapping common engineering shorthand to canonical MATERIAL_PRESETS keys
 MATERIAL_CODE_ALIASES: Final[dict[str, str]] = {
     "cold_patch_asphalt": "cold_mix_asphalt",
     "polymer_modified_asphalt": "polymer_modified_bitumen",
     "concrete_patch": "rapid_set_concrete",
     "tack_coat_emulsion": "bitumen_tack_coat",
+    "base_aggregate": "granular_base_aggregate",
+    "crushed_stone_base": "granular_base_aggregate",
 }
 
 
@@ -35,13 +37,19 @@ class MaterialSpec(BaseModel):
     code: str
     name: str
     category: str = "custom"
+    material_type: str = "standard"
     compacted_density_kg_m3: float = Field(gt=0)
-    price_per_kg: float = Field(ge=0)
+    loose_density_kg_m3: float | None = Field(default=None, gt=0)
+    application_rate_kg_m2: float | None = Field(default=None, gt=0)
+    price_per_kg: float | None = Field(default=None, ge=0)
     compaction_allowance_pct: float = Field(ge=0, le=100)
     wastage_allowance_pct: float = Field(ge=0, le=100)
     currency: str = Field(default=DEFAULT_CURRENCY, min_length=3, max_length=3)
+    specification_reference: str = ""
     specifications: str = ""
     is_reference_preset: bool = True
+    is_indicative_price: bool = True
+    price_source: str = "Catalog Indicative Default"
     density_overridden: bool = False
     price_overridden: bool = False
 
@@ -53,13 +61,19 @@ def _from_constant(
         code=preset.code,
         name=preset.name,
         category=preset.category,
+        material_type=preset.material_type,
         compacted_density_kg_m3=preset.compacted_density_kg_m3,
+        loose_density_kg_m3=preset.loose_density_kg_m3,
+        application_rate_kg_m2=preset.application_rate_kg_m2,
         price_per_kg=preset.default_price_per_kg,
         compaction_allowance_pct=preset.default_compaction_allowance_pct,
         wastage_allowance_pct=preset.default_wastage_allowance_pct,
         currency=currency.upper(),
+        specification_reference=preset.specification_reference,
         specifications=preset.specifications,
         is_reference_preset=True,
+        is_indicative_price=True,
+        price_source="Catalog Indicative Default",
     )
 
 
@@ -92,10 +106,12 @@ def resolve_material_spec(
     price_unit: str = "per_kg",
     compaction_allowance_pct: float | None = None,
     wastage_allowance_pct: float | None = None,
+    application_rate_kg_m2: float | None = None,
     currency: str = DEFAULT_CURRENCY,
     material_name: str | None = None,
+    db_override: MaterialSpec | None = None,
 ) -> MaterialSpec:
-    """Resolve a MaterialSpec from reference presets plus explicit request overrides."""
+    """Resolve a MaterialSpec from DB/reference presets plus explicit request overrides."""
     cleaned_code = material_code.strip().lower()
     if not cleaned_code:
         raise UnknownMaterialError(
@@ -103,7 +119,7 @@ def resolve_material_spec(
             details={"field": "material_code"},
         )
 
-    preset = get_material_preset(cleaned_code)
+    preset = db_override or get_material_preset(cleaned_code)
     normalized_currency = (currency or DEFAULT_CURRENCY).strip().upper()
     if len(normalized_currency) != 3:
         raise UnknownMaterialError(
@@ -127,7 +143,7 @@ def resolve_material_spec(
         resolved_price = (
             convert_price_to_per_kg(material_price, price_unit, field_name="material_price")
             if material_price is not None
-            else 0.0
+            else None
         )
         resolved_compaction = (
             float(compaction_allowance_pct)
@@ -144,12 +160,16 @@ def resolve_material_spec(
             name=material_name or cleaned_code.replace("_", " ").title(),
             category="custom",
             compacted_density_kg_m3=resolved_density,
+            application_rate_kg_m2=application_rate_kg_m2,
             price_per_kg=resolved_price,
             compaction_allowance_pct=resolved_compaction,
             wastage_allowance_pct=resolved_wastage,
             currency=normalized_currency,
+            specification_reference="Caller custom specification",
             specifications="Custom material specification supplied by caller.",
             is_reference_preset=False,
+            is_indicative_price=resolved_price is None,
+            price_source="Caller Override" if resolved_price is not None else "Price Unavailable",
             density_overridden=True,
             price_overridden=material_price is not None,
         )
@@ -174,18 +194,30 @@ def resolve_material_spec(
         if wastage_allowance_pct is not None
         else preset.wastage_allowance_pct
     )
+    resolved_app_rate = (
+        float(application_rate_kg_m2)
+        if application_rate_kg_m2 is not None
+        else preset.application_rate_kg_m2
+        or (DEFAULT_TACK_COAT_RATE_KG_M2 if preset.category == "emulsion" else None)
+    )
 
     return MaterialSpec(
         code=preset.code,
         name=material_name or preset.name,
         category=preset.category,
+        material_type=preset.material_type,
         compacted_density_kg_m3=resolved_density,
+        loose_density_kg_m3=preset.loose_density_kg_m3,
+        application_rate_kg_m2=resolved_app_rate,
         price_per_kg=resolved_price,
         compaction_allowance_pct=resolved_compaction,
         wastage_allowance_pct=resolved_wastage,
         currency=normalized_currency,
+        specification_reference=preset.specification_reference,
         specifications=preset.specifications,
-        is_reference_preset=True,
+        is_reference_preset=preset.is_reference_preset,
+        is_indicative_price=False if material_price is not None else preset.is_indicative_price,
+        price_source="Caller Override" if material_price is not None else preset.price_source,
         density_overridden=compacted_density is not None,
         price_overridden=material_price is not None,
     )

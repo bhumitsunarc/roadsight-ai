@@ -25,7 +25,7 @@ from app.services.estimation.units import (
 def test_rectangular_and_elliptical_deterministic_math() -> None:
     engine = MaterialEstimationEngine()
 
-    # 2.0m x 1.0m x 0.1m = 0.2 m3; HMA: density=2350, compaction=10%, wastage=5%, price=$0.14/kg
+    # 2.0m x 1.0m x 0.1m = 0.2 m3; HMA: density=2400, compaction=0%, wastage=5%, price=$0.14/kg
     rect = engine.calculate(
         EstimationRequest(
             length=2.0,
@@ -36,10 +36,10 @@ def test_rectangular_and_elliptical_deterministic_math() -> None:
         )
     )
     expected_vol = 0.2
-    expected_base_mass = expected_vol * 2350.0  # 470.0 kg
-    expected_factor = 1.10 * 1.05  # 1.155
-    expected_mass = expected_base_mass * expected_factor  # 542.85 kg
-    expected_cost = round(expected_mass * 0.14, 2)  # 76.0
+    expected_base_mass = expected_vol * 2400.0  # 480.0 kg
+    expected_factor = 1.05  # 5% explicit wastage/overfill allowance; no redundant compaction
+    expected_mass = expected_base_mass * expected_factor  # 504.0 kg
+    expected_cost = round(expected_mass * 0.14, 2)  # 70.56
 
     assert rect.volume_m3 == pytest.approx(expected_vol, rel=1e-6)
     assert rect.base_mass_kg == pytest.approx(expected_base_mass, rel=1e-6)
@@ -61,7 +61,7 @@ def test_rectangular_and_elliptical_deterministic_math() -> None:
     )
     expected_ellip_vol = (math.pi / 4.0) * 2.0 * 1.0 * 0.1
     assert ellip.volume_m3 == pytest.approx(expected_ellip_vol, abs=1e-6)
-    assert ellip.base_mass_kg == pytest.approx(expected_ellip_vol * 2350.0, abs=1e-3)
+    assert ellip.base_mass_kg == pytest.approx(expected_ellip_vol * 2400.0, abs=1e-3)
 
 
 def test_all_unit_conversions_length_density_and_price() -> None:

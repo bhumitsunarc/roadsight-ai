@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.api.deps import get_app_settings, get_estimation_engine
+from app.api.v1.endpoints.materials import load_db_material_specs
 from app.core.config import Settings
 from app.core.exceptions import DatabaseUnavailableError, NotFoundError
 from app.db.session import get_session_factory
@@ -17,7 +18,11 @@ from app.models.estimate import Estimate
 from app.models.material import Material
 from app.models.pothole import Pothole
 from app.schemas.estimate import EstimateCalculateRequest, EstimateCalculateResponse
-from app.services.estimation import EstimationRequest, MaterialEstimationEngine
+from app.services.estimation import (
+    EstimationRequest,
+    MaterialEstimationEngine,
+    normalize_material_code,
+)
 
 router = APIRouter(prefix="/estimates", tags=["Estimates"])
 
@@ -33,6 +38,21 @@ def calculate_estimate(
     settings: Settings = Depends(get_app_settings),
 ) -> EstimateCalculateResponse:
     """Compute deterministic volume, mass, allowances, and cost without LLM arithmetic."""
+    factory = get_session_factory(settings)
+    db_spec = None
+    if factory is not None:
+        try:
+            with factory() as db:
+                specs = load_db_material_specs(
+                    db,
+                    currency=payload.currency,
+                    region=payload.region,
+                    project_id=payload.project_id,
+                )
+                db_spec = specs.get(normalize_material_code(payload.material_code))
+        except (OperationalError, InterfaceError):
+            db_spec = None
+
     est_request = EstimationRequest(
         length=payload.length,
         width=payload.width,
@@ -45,6 +65,9 @@ def calculate_estimate(
         depth_grid_m=payload.depth_grid_m,
         mask_grid=payload.mask_grid,
         pixel_gsd_mm=payload.pixel_gsd_mm,
+        station_positions_m=payload.station_positions_m,
+        station_widths_m=payload.station_widths_m,
+        station_depths_m=payload.station_depths_m,
         material_code=payload.material_code,
         compacted_density=payload.compacted_density,
         density_unit=payload.density_unit,
@@ -55,12 +78,13 @@ def calculate_estimate(
         wastage_allowance_pct=payload.wastage_allowance_pct,
         measurement_verification_status=payload.measurement_verification_status,
         calibration_reference=payload.calibration_reference,
+        measurement_source=payload.measurement_source,
+        db_material_override=db_spec,
     )
     result = engine.calculate(est_request)
 
     estimate_id: uuid.UUID | None = None
     if payload.persist:
-        factory = get_session_factory(settings)
         if factory is None:
             raise DatabaseUnavailableError(
                 "Database is not configured. Set DATABASE_URL to persist estimates."
@@ -116,8 +140,10 @@ def calculate_estimate(
         material_name=result.material_name,
         shape_mode=result.shape_mode,
         normalized_dimensions_m=result.normalized_dimensions_m,
+        surface_area_m2=result.surface_area_m2,
         volume_m3=result.volume_m3,
         compacted_density_kg_m3=result.compacted_density_kg_m3,
+        loose_density_kg_m3=result.loose_density_kg_m3,
         compaction_allowance_pct=result.compaction_allowance_pct,
         wastage_allowance_pct=result.wastage_allowance_pct,
         applicable_allowance_factor=result.applicable_allowance_factor,
@@ -125,6 +151,9 @@ def calculate_estimate(
         mass_kg=result.mass_kg,
         mass_tonnes=result.mass_tonnes,
         price_per_kg=result.price_per_kg,
+        price_available=result.price_available,
+        is_indicative_price=result.is_indicative_price,
+        price_source=result.price_source,
         estimated_cost=result.estimated_cost,
         currency=result.currency,
         measurement_verification_status=result.measurement_verification_status,

@@ -203,3 +203,80 @@ def integrate_depth_grid(
         total_cells=rows * cols,
         masked_cell_count=masked_count,
     )
+
+
+class CrossSectionIntegrationResult(BaseModel):
+    """Output of trapezoidal cross-sectional pothole profile integration."""
+
+    volume_m3: float = Field(gt=0)
+    surface_area_m2: float = Field(gt=0)
+    length_m: float = Field(gt=0)
+    max_width_m: float = Field(gt=0)
+    max_depth_m: float = Field(gt=0)
+    mean_depth_m: float = Field(gt=0)
+    station_count: int = Field(ge=2)
+
+
+def integrate_cross_sections(
+    station_positions_m: Sequence[float],
+    widths_m: Sequence[float],
+    mean_depths_m: Sequence[float],
+) -> CrossSectionIntegrationResult:
+    """Integrate irregular pothole volume via trapezoidal rule across longitudinal stations.
+
+    At each station ``i`` along the pothole length, ``area_i = widths_m[i] * mean_depths_m[i]``
+    gives cross-sectional area, and trapezoidal integration over ``station_positions_m`` yields
+    volume without assuming a uniform cylinder or rectangular prism.
+    """
+    n = len(station_positions_m)
+    if n < 2 or len(widths_m) != n or len(mean_depths_m) != n:
+        raise DepthIntegrationError(
+            "Cross-sectional integration requires >= 2 matching stations, widths, and depths.",
+            details={"stations": n, "widths": len(widths_m), "depths": len(mean_depths_m)},
+        )
+
+    positions = [float(p) for p in station_positions_m]
+    widths = [float(w) for w in widths_m]
+    depths = [float(d) for d in mean_depths_m]
+
+    for idx in range(n):
+        all_finite = (
+            math.isfinite(positions[idx])
+            and math.isfinite(widths[idx])
+            and math.isfinite(depths[idx])
+        )
+        if not all_finite:
+            raise DepthIntegrationError("All cross-section values must be finite numbers.")
+        if widths[idx] < 0 or depths[idx] < 0:
+            raise DepthIntegrationError("Cross-section widths and depths must be >= 0.")
+        if idx > 0 and positions[idx] <= positions[idx - 1]:
+            raise DepthIntegrationError("station_positions_m must be strictly increasing.")
+
+    volume_m3 = 0.0
+    surface_area_m2 = 0.0
+    for idx in range(1, n):
+        dx = positions[idx] - positions[idx - 1]
+        cs_prev = widths[idx - 1] * depths[idx - 1]
+        cs_curr = widths[idx] * depths[idx]
+        volume_m3 += 0.5 * (cs_prev + cs_curr) * dx
+        surface_area_m2 += 0.5 * (widths[idx - 1] + widths[idx]) * dx
+
+    length_m = positions[-1] - positions[0]
+    max_width_m = max(widths)
+    max_depth_m = max(depths)
+
+    if volume_m3 <= 0 or surface_area_m2 <= 0 or max_depth_m <= 0:
+        raise DepthIntegrationError(
+            "Cross-sectional pothole volume and area must be greater than 0."
+        )
+
+    mean_depth_m = volume_m3 / surface_area_m2
+    return CrossSectionIntegrationResult(
+        volume_m3=volume_m3,
+        surface_area_m2=surface_area_m2,
+        length_m=length_m,
+        max_width_m=max_width_m,
+        max_depth_m=max_depth_m,
+        mean_depth_m=mean_depth_m,
+        station_count=n,
+    )

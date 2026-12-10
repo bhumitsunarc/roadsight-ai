@@ -10,7 +10,12 @@ export type CaptureSource = "dashcam" | "drone" | "mobile" | "manual_upload";
 export type DimensionUnit = "mm" | "cm" | "m" | "in" | "ft";
 export type DensityUnit = "kg/m3" | "g/cm3" | "t/m3" | "lb/ft3";
 export type PriceUnit = "per_kg" | "per_tonne" | "per_lb";
-export type ShapeMode = "rectangular" | "elliptical" | "pixel_depth_grid";
+export type ShapeMode =
+  | "rectangular"
+  | "elliptical"
+  | "bowl_paraboloid"
+  | "cross_section"
+  | "pixel_depth_grid";
 export type VerificationStatus = "estimated" | "physically_verified";
 export type AgentRole =
   | "auto"
@@ -402,7 +407,11 @@ export interface PotholeUpdateRequest {
 export interface AnalyzedMaterialItem {
   material_code: string;
   material_name: string;
-  role: "primary_fill" | "bonding_coat";
+  role: "primary_fill" | "bonding_coat" | "base_layer";
+  calculation_basis?: "compacted_volume" | "treated_surface_area";
+  layer_thickness_m?: number | null;
+  treated_area_m2?: number | null;
+  application_rate_kg_m2?: number | null;
   mass_kg: number;
   mass_tonnes: number;
   volume_m3: number;
@@ -410,9 +419,15 @@ export interface AnalyzedMaterialItem {
   compaction_allowance_pct: number;
   wastage_allowance_pct: number;
   applicable_allowance_factor: number;
+  base_mass_kg?: number;
   price_per_kg: number;
+  price_available?: boolean;
+  is_indicative_price?: boolean;
+  price_source?: string;
   estimated_cost: number;
   currency: string;
+  formula?: string;
+  suitability_reason?: string;
 }
 
 export interface AnalyzedMeasurementSummary {
@@ -421,9 +436,15 @@ export interface AnalyzedMeasurementSummary {
   depth_m: number;
   surface_area_m2: number;
   volume_m3: number;
-  shape_mode: "rectangular" | "elliptical";
+  shape_mode: ShapeMode;
+  measurement_source?: string;
   verification_status: string;
   calibration_status: string;
+  calibration_method?: string | null;
+  calibration_reference?: string | null;
+  is_manually_verified?: boolean;
+  measurement_confidence?: number;
+  volume_formula?: string;
 }
 
 export interface RagCitationSummary {
@@ -446,8 +467,14 @@ export interface PotholeImageAnalysisResponse {
   damage_type: string;
   severity: "critical" | "high" | "medium" | "low";
   confidence_score: number;
+  measurement_confidence?: number;
+  recommended_method?: string;
   condition_summary: string;
   material_rationale: string;
+  recommendation_reasons?: string[];
+  excluded_materials?: Array<{ material_code: string; reason: string }>;
+  assumptions?: string[];
+  warnings?: string[];
   recommended_repair_steps: string[];
   measurements: AnalyzedMeasurementSummary | null;
   materials: AnalyzedMaterialItem[];
@@ -457,6 +484,24 @@ export interface PotholeImageAnalysisResponse {
   rag_context_used: boolean;
   rag_citations: RagCitationSummary[];
   model_used?: string | null;
+}
+
+export interface PotholeVerifyMeasurementRequest {
+  length: number;
+  width: number;
+  depth: number;
+  dimension_unit?: DimensionUnit;
+  depth_unit?: DimensionUnit;
+  shape_mode?: "bowl_paraboloid" | "elliptical" | "rectangular";
+  surface_condition?: "dry" | "damp" | "wet" | "standing_water" | "unknown";
+  road_surface_type?: "asphalt" | "concrete" | "composite" | "unpaved";
+  traffic_level?: "low" | "medium" | "high" | "highway";
+  repair_urgency?: "permanent" | "temporary" | "emergency";
+  weather_condition?: "dry_warm" | "cold_wet" | "freezing" | "unknown";
+  base_layer_damaged?: boolean;
+  preferred_material_code?: string | null;
+  calibration_reference?: string;
+  currency?: string;
 }
 
 export interface KnowledgeDocumentRecord {
@@ -506,8 +551,11 @@ export interface MeasurementRecord {
   verification_status: VerificationStatus | string;
   calibration_status: string;
   calibration_reference: string | null;
+  measurement_source?: string;
+  is_manually_verified?: boolean;
   confidence_score: number | null;
   pixel_gsd_mm: number | null;
+  assumptions_json?: string[] | null;
   created_at: string;
   updated_at: string;
 }

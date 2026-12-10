@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Engine, inspect, select
+from sqlalchemy import Engine, inspect, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,43 @@ from app.models.material import Material
 from app.models.material_price import MaterialPrice
 
 logger = get_logger("app.db.init_db")
+
+
+def _ensure_sqlite_additive_columns(engine: Engine) -> None:
+    """Safely add newly introduced columns to an existing local SQLite dev database."""
+    if engine.dialect.name != "sqlite":
+        return
+
+    inspector = inspect(engine)
+    additions: dict[str, list[tuple[str, str]]] = {
+        "materials": [
+            ("material_type", "VARCHAR(64) NOT NULL DEFAULT 'standard'"),
+            ("loose_density_kg_m3", "FLOAT"),
+            ("application_rate_kg_m2", "FLOAT"),
+            ("specification_reference", "VARCHAR(200)"),
+        ],
+        "material_prices": [
+            ("project_id", "CHAR(36)"),
+            ("price_source", "VARCHAR(150)"),
+            ("is_indicative", "BOOLEAN NOT NULL DEFAULT 1"),
+        ],
+        "measurements": [
+            ("measurement_source", "VARCHAR(64) NOT NULL DEFAULT 'manual'"),
+            ("calibration_method", "VARCHAR(64)"),
+            ("reference_object_label", "VARCHAR(120)"),
+            ("is_manually_verified", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("assumptions_json", "TEXT"),
+        ],
+    }
+
+    with engine.begin() as conn:
+        for table_name, cols in additions.items():
+            if not inspector.has_table(table_name):
+                continue
+            existing = {col["name"] for col in inspector.get_columns(table_name)}
+            for col_name, col_ddl in cols:
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
 
 
 def seed_reference_materials(session: Session) -> dict[str, int]:
@@ -38,16 +75,33 @@ def seed_reference_materials(session: Session) -> dict[str, int]:
                 code=preset.code,
                 name=preset.name,
                 category=preset.category,
+                material_type=preset.material_type,
                 compacted_density_kg_m3=preset.compacted_density_kg_m3,
+                loose_density_kg_m3=preset.loose_density_kg_m3,
+                application_rate_kg_m2=preset.application_rate_kg_m2,
                 default_compaction_allowance_pct=preset.default_compaction_allowance_pct,
                 default_wastage_allowance_pct=preset.default_wastage_allowance_pct,
                 unit_of_measure="kg",
+                specification_reference=preset.specification_reference,
                 specifications=preset.specifications,
                 is_active=True,
             )
             session.add(material)
             session.flush()
             materials_created += 1
+        else:
+            # Backfill newly introduced specification columns without overwriting custom rates
+            if material.material_type == "standard" and preset.material_type:
+                material.material_type = preset.material_type
+            if material.loose_density_kg_m3 is None and preset.loose_density_kg_m3 is not None:
+                material.loose_density_kg_m3 = preset.loose_density_kg_m3
+            if (
+                material.application_rate_kg_m2 is None
+                and preset.application_rate_kg_m2 is not None
+            ):
+                material.application_rate_kg_m2 = preset.application_rate_kg_m2
+            if not material.specification_reference and preset.specification_reference:
+                material.specification_reference = preset.specification_reference
 
         existing_price = session.scalar(
             select(MaterialPrice).where(
@@ -65,6 +119,8 @@ def seed_reference_materials(session: Session) -> dict[str, int]:
                     currency=DEFAULT_CURRENCY,
                     price_per_kg=Decimal(str(preset.default_price_per_kg)),
                     supplier_name="RoadSight Reference Catalog",
+                    price_source="Catalog Indicative Default",
+                    is_indicative=True,
                     effective_from=now,
                     is_current=True,
                 )
@@ -102,6 +158,7 @@ def init_db(
     try:
         if should_create:
             Base.metadata.create_all(bind=target_engine)
+            _ensure_sqlite_additive_columns(target_engine)
 
         if not seed_materials:
             return {

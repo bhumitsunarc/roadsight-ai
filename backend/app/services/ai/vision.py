@@ -36,7 +36,12 @@ class PotholeVisionOutput(BaseModel):
     estimated_length_m: float = 0.65
     estimated_width_m: float = 0.50
     estimated_depth_m: float = 0.06
-    shape_mode: Literal["rectangular", "elliptical"] = "elliptical"
+    shape_mode: Literal["rectangular", "elliptical", "bowl_paraboloid"] = "bowl_paraboloid"
+    surface_condition_observed: Literal[
+        "dry", "damp", "wet", "standing_water", "unknown"
+    ] = "unknown"
+    road_surface_observed: Literal["asphalt", "concrete", "composite", "unknown"] = "asphalt"
+    base_layer_damage_visible: bool = False
     recommended_material_code: str = "hot_mix_asphalt"
     condition_summary: str = ""
     material_rationale: str = ""

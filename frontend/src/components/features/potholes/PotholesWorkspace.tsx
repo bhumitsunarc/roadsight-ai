@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle,
   Camera,
+  CheckCircle2,
   FileText,
   LayoutGrid,
   List,
@@ -19,6 +20,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +30,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -50,6 +61,7 @@ import {
   usePotholesQuery,
   useReportsQuery,
   useUpdatePotholeMutation,
+  useVerifyPotholeMeasurementMutation,
 } from "@/lib/api/endpoints";
 import type { AnalyzedMaterialItem, PotholeRecord } from "@/lib/api/types";
 import { cn, formatCurrency, formatDateTime } from "@/lib/utils";
@@ -91,10 +103,10 @@ function extractMaterialsFromPothole(p: PotholeRecord): {
         mass_kg: est.mass_kg,
         mass_tonnes: est.mass_kg / 1000,
         volume_m3: 0,
-        compacted_density_kg_m3: est.compacted_density_kg_m3 ?? 2350,
-        compaction_allowance_pct: est.compaction_allowance_pct ?? 10,
+        compacted_density_kg_m3: est.compacted_density_kg_m3 ?? 2400,
+        compaction_allowance_pct: est.compaction_allowance_pct ?? 0,
         wastage_allowance_pct: est.wastage_allowance_pct ?? 5,
-        applicable_allowance_factor: 1.155,
+        applicable_allowance_factor: 1.05,
         price_per_kg: 0,
         estimated_cost: est.estimated_cost,
         currency: est.currency || "USD",
@@ -114,10 +126,34 @@ export function PotholesWorkspace() {
   const [viewMode, setViewMode] = React.useState<"cards" | "table">("cards");
   const [selectedId, setSelectedId] = React.useState<string>("");
 
+  const [verifyDialogOpen, setVerifyDialogOpen] = React.useState(false);
+  const [verifyLength, setVerifyLength] = React.useState("");
+  const [verifyWidth, setVerifyWidth] = React.useState("");
+  const [verifyDepth, setVerifyDepth] = React.useState("");
+  const [verifyUnit, setVerifyUnit] = React.useState<"m" | "cm" | "mm">("m");
+  const [verifyShapeMode, setVerifyShapeMode] = React.useState<
+    "bowl_paraboloid" | "elliptical" | "rectangular"
+  >("elliptical");
+  const [verifySurfaceCondition, setVerifySurfaceCondition] = React.useState<
+    "dry" | "damp" | "wet" | "standing_water"
+  >("dry");
+  const [verifyRoadSurface, setVerifyRoadSurface] = React.useState<
+    "asphalt" | "concrete" | "composite"
+  >("asphalt");
+  const [verifyUrgency, setVerifyUrgency] = React.useState<
+    "permanent" | "temporary" | "emergency"
+  >("permanent");
+  const [verifyBaseDamaged, setVerifyBaseDamaged] = React.useState(false);
+  const [verifyReference, setVerifyReference] = React.useState(
+    "Field tape / straightedge verification"
+  );
+  const [verifyFormError, setVerifyFormError] = React.useState<string | null>(null);
+
   const potholesQuery = usePotholesQuery({ page: 1, page_size: 100 });
   const reportsQuery = useReportsQuery(1, 100);
   const updatePotholeMutation = useUpdatePotholeMutation();
   const deletePotholeMutation = useDeletePotholeMutation();
+  const verifyMeasurementMutation = useVerifyPotholeMeasurementMutation();
 
   const reportByInspectionId = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -197,6 +233,63 @@ export function PotholesWorkspace() {
     setRepairFilter("all");
   };
 
+  const openVerifyDialog = (pothole: PotholeRecord) => {
+    const m = pothole.latest_measurement;
+    setVerifyLength(m ? String(Number(m.length_m.toFixed(3))) : "0.60");
+    setVerifyWidth(m ? String(Number(m.width_m.toFixed(3))) : "0.50");
+    setVerifyDepth(m ? String(Number(m.depth_m.toFixed(3))) : "0.08");
+    setVerifyUnit("m");
+    setVerifyShapeMode("elliptical");
+    setVerifySurfaceCondition("dry");
+    setVerifyRoadSurface("asphalt");
+    setVerifyUrgency("permanent");
+    setVerifyBaseDamaged(false);
+    setVerifyReference(
+      m?.calibration_reference || "Field tape / straightedge verification"
+    );
+    setVerifyFormError(null);
+    setVerifyDialogOpen(true);
+  };
+
+  const handleVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPothole) return;
+    const length = Number.parseFloat(verifyLength);
+    const width = Number.parseFloat(verifyWidth);
+    const depth = Number.parseFloat(verifyDepth);
+    if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(width) || width <= 0 || !Number.isFinite(depth) || depth <= 0) {
+      setVerifyFormError("Enter positive numeric dimensions for length, width, and depth.");
+      return;
+    }
+    setVerifyFormError(null);
+    try {
+      await verifyMeasurementMutation.mutateAsync({
+        potholeId: selectedPothole.id,
+        payload: {
+          length,
+          width,
+          depth,
+          dimension_unit: verifyUnit,
+          shape_mode: verifyShapeMode,
+          surface_condition: verifySurfaceCondition,
+          road_surface_type: verifyRoadSurface,
+          repair_urgency: verifyUrgency,
+          base_layer_damaged: verifyBaseDamaged,
+          calibration_reference: verifyReference.trim() || "Field tape verification",
+        },
+      });
+      toast.success("Measurements physically verified and materials recalculated.");
+      setVerifyDialogOpen(false);
+    } catch (err) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: string }).message)
+          : "Could not verify measurement.";
+      setVerifyFormError(msg);
+      toast.error("Verification failed", { description: msg });
+    }
+  };
+
   const motionProps = shouldReduceMotion
     ? { initial: false, animate: { opacity: 1 } }
     : {
@@ -274,9 +367,25 @@ export function PotholesWorkspace() {
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={selectedPothole.severity} />
                   <StatusBadge status={selectedPothole.repair_status} />
-                  {selectedPothole.confidence_score != null && (
+                  {selectedPothole.latest_measurement?.verification_status && (
+                    <StatusBadge
+                      status={selectedPothole.latest_measurement.verification_status}
+                    />
+                  )}
+                  {selectedPothole.latest_measurement?.calibration_status && (
+                    <StatusBadge
+                      status={selectedPothole.latest_measurement.calibration_status}
+                    />
+                  )}
+                  {(selectedPothole.latest_measurement?.confidence_score ??
+                    selectedPothole.confidence_score) != null && (
                     <Badge variant="outline" className="font-mono text-xs tabular-nums">
-                      {Math.round(selectedPothole.confidence_score * 100)}% confidence
+                      {Math.round(
+                        (selectedPothole.latest_measurement?.confidence_score ??
+                          selectedPothole.confidence_score ??
+                          0) * 100
+                      )}
+                      % confidence
                     </Badge>
                   )}
                 </div>
@@ -289,6 +398,16 @@ export function PotholesWorkspace() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openVerifyDialog(selectedPothole)}
+                >
+                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                  <span>Verify Measurements</span>
+                </Button>
+
                 <Select
                   value={selectedPothole.repair_status}
                   onValueChange={(val) =>
@@ -347,10 +466,48 @@ export function PotholesWorkspace() {
 
             {/* Measurements & Materials Needed */}
             <div className="space-y-4 lg:col-span-7">
+              {selectedPothole.latest_measurement &&
+                selectedPothole.latest_measurement.verification_status !==
+                  "physically_verified" && (
+                  <Alert variant="warning">
+                    <AlertTriangle className="size-4" />
+                    <AlertTitle>Approximate Estimate Only</AlertTitle>
+                    <AlertDescription>
+                      Dimensions are estimated from an uncalibrated photograph (
+                      {selectedPothole.latest_measurement.calibration_reference ||
+                        "no physical reference scale"}
+                      ). Use &ldquo;Verify Measurements&rdquo; after checking with a field tape
+                      before ordering bulk asphalt.
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+              {typeof selectedPothole.latest_estimate?.breakdown_json?.recommended_method ===
+                "string" && (
+                <div className="rounded-md border border-border bg-raised/20 px-3 py-2 text-xs">
+                  <span className="text-muted-foreground">Recommended Method: </span>
+                  <strong className="text-foreground">
+                    {selectedPothole.latest_estimate.breakdown_json.recommended_method}
+                  </strong>
+                </div>
+              )}
+
               <div>
-                <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  <Ruler className="size-3.5" aria-hidden="true" />
-                  <span>Analyzed Dimensions</span>
+                <h3 className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <span className="flex items-center gap-1.5">
+                    <Ruler className="size-3.5" aria-hidden="true" />
+                    <span>
+                      {selectedPothole.latest_measurement?.verification_status ===
+                      "physically_verified"
+                        ? "Physically Verified Dimensions"
+                        : "Estimated Dimensions"}
+                    </span>
+                  </span>
+                  {selectedPothole.latest_measurement?.methodology && (
+                    <span className="font-mono lowercase">
+                      {selectedPothole.latest_measurement.methodology.replace(/_/g, " ")}
+                    </span>
+                  )}
                 </h3>
                 {selectedPothole.latest_measurement ? (
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -411,6 +568,8 @@ export function PotholesWorkspace() {
                             <TableHeader>
                               <TableRow className="bg-muted/40">
                                 <TableHead>Material</TableHead>
+                                <TableHead>Density / Rate</TableHead>
+                                <TableHead className="text-right">Allowance</TableHead>
                                 <TableHead className="text-right">Needed (kg)</TableHead>
                                 <TableHead className="text-right">Est. Cost</TableHead>
                               </TableRow>
@@ -418,16 +577,50 @@ export function PotholesWorkspace() {
                             <TableBody>
                               {matInfo.items.map((item, idx) => (
                                 <TableRow key={`${item.material_code}-${idx}`}>
-                                  <TableCell className="font-medium text-foreground">
-                                    {item.material_name}
+                                  <TableCell className="align-top">
+                                    <div className="font-medium text-foreground">
+                                      {item.material_name}
+                                    </div>
+                                    {item.formula && (
+                                      <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                                        {item.formula}
+                                      </div>
+                                    )}
+                                    {item.suitability_reason && (
+                                      <div className="mt-0.5 text-[11px] text-muted-foreground">
+                                        {item.suitability_reason}
+                                      </div>
+                                    )}
                                   </TableCell>
-                                  <TableCell className="text-right font-mono font-semibold tabular-nums">
+                                  <TableCell className="align-top font-mono text-xs text-muted-foreground">
+                                    {item.calculation_basis === "treated_surface_area" &&
+                                    item.application_rate_kg_m2
+                                      ? `${item.application_rate_kg_m2.toFixed(2)} kg/m²`
+                                      : `${item.compacted_density_kg_m3} kg/m³`}
+                                  </TableCell>
+                                  <TableCell className="align-top text-right font-mono text-xs tabular-nums">
+                                    {item.applicable_allowance_factor.toFixed(2)}×
+                                  </TableCell>
+                                  <TableCell className="align-top text-right font-mono font-semibold tabular-nums">
                                     {item.mass_kg.toFixed(2)} kg
                                   </TableCell>
-                                  <TableCell className="text-right font-mono text-xs tabular-nums">
-                                    {formatCurrency(
-                                      item.estimated_cost,
-                                      item.currency || matInfo.currency
+                                  <TableCell className="align-top text-right font-mono text-xs tabular-nums">
+                                    {item.price_available === false ? (
+                                      <span className="text-muted-foreground">Unavailable</span>
+                                    ) : (
+                                      <>
+                                        <div>
+                                          {formatCurrency(
+                                            item.estimated_cost,
+                                            item.currency || matInfo.currency
+                                          )}
+                                        </div>
+                                        {item.is_indicative_price !== false && (
+                                          <div className="text-[10px] text-muted-foreground">
+                                            Indicative
+                                          </div>
+                                        )}
+                                      </>
                                     )}
                                   </TableCell>
                                 </TableRow>
@@ -708,6 +901,205 @@ export function PotholesWorkspace() {
           </CardContent>
         </Card>
       )}
+
+      {/* Verify Measurements Modal */}
+      <Dialog open={verifyDialogOpen} onOpenChange={setVerifyDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Verify Physical Field Measurements</DialogTitle>
+            <DialogDescription>
+              Supply on-site tape / straightedge dimensions and site conditions to upgrade this
+              defect from an approximate AI estimate to a physically verified calculation.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleVerifySubmit} className="space-y-4">
+            {verifyFormError && (
+              <Alert variant="destructive">
+                <AlertTriangle className="size-4" />
+                <AlertDescription>{verifyFormError}</AlertDescription>
+              </Alert>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-length">Length</Label>
+                <Input
+                  id="verify-length"
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  value={verifyLength}
+                  onChange={(e) => setVerifyLength(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-width">Width</Label>
+                <Input
+                  id="verify-width"
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  value={verifyWidth}
+                  onChange={(e) => setVerifyWidth(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-depth">Depth</Label>
+                <Input
+                  id="verify-depth"
+                  type="number"
+                  step="any"
+                  min="0.001"
+                  value={verifyDepth}
+                  onChange={(e) => setVerifyDepth(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-unit">Unit</Label>
+                <Select
+                  value={verifyUnit}
+                  onValueChange={(val) => setVerifyUnit(val as "m" | "cm" | "mm")}
+                >
+                  <SelectTrigger id="verify-unit">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="m">m</SelectItem>
+                    <SelectItem value="cm">cm</SelectItem>
+                    <SelectItem value="mm">mm</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-shape">Volume Geometry</Label>
+                <Select
+                  value={verifyShapeMode}
+                  onValueChange={(val) =>
+                    setVerifyShapeMode(
+                      val as "bowl_paraboloid" | "elliptical" | "rectangular"
+                    )
+                  }
+                >
+                  <SelectTrigger id="verify-shape">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="elliptical">Elliptical Saw-Cut / Vertical Wall</SelectItem>
+                    <SelectItem value="bowl_paraboloid">Parabolic Bowl</SelectItem>
+                    <SelectItem value="rectangular">Rectangular Cut</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-moisture">Moisture Condition</Label>
+                <Select
+                  value={verifySurfaceCondition}
+                  onValueChange={(val) =>
+                    setVerifySurfaceCondition(
+                      val as "dry" | "damp" | "wet" | "standing_water"
+                    )
+                  }
+                >
+                  <SelectTrigger id="verify-moisture">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="dry">Dry</SelectItem>
+                    <SelectItem value="damp">Damp</SelectItem>
+                    <SelectItem value="wet">Wet</SelectItem>
+                    <SelectItem value="standing_water">Standing Water</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-road-surface">Road Surface Type</Label>
+                <Select
+                  value={verifyRoadSurface}
+                  onValueChange={(val) =>
+                    setVerifyRoadSurface(val as "asphalt" | "concrete" | "composite")
+                  }
+                >
+                  <SelectTrigger id="verify-road-surface">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="asphalt">Asphalt</SelectItem>
+                    <SelectItem value="concrete">Concrete</SelectItem>
+                    <SelectItem value="composite">Composite</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="verify-urgency">Repair Method</Label>
+                <Select
+                  value={verifyUrgency}
+                  onValueChange={(val) =>
+                    setVerifyUrgency(val as "permanent" | "temporary" | "emergency")
+                  }
+                >
+                  <SelectTrigger id="verify-urgency">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="permanent">Permanent</SelectItem>
+                    <SelectItem value="temporary">Temporary</SelectItem>
+                    <SelectItem value="emergency">Emergency</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-foreground">
+              <input
+                type="checkbox"
+                checked={verifyBaseDamaged}
+                onChange={(e) => setVerifyBaseDamaged(e.target.checked)}
+                className="rounded border-border"
+              />
+              <span>Base course / aggregate sub-layer exposed or damaged</span>
+            </label>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="verify-reference">Verification Reference</Label>
+              <Input
+                id="verify-reference"
+                placeholder="e.g. Tape measure & 1 m straightedge"
+                value={verifyReference}
+                onChange={(e) => setVerifyReference(e.target.value)}
+              />
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setVerifyDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={verifyMeasurementMutation.isPending}
+              >
+                {verifyMeasurementMutation.isPending
+                  ? "Recalculating..."
+                  : "Save & Recalculate"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </motion.div>
   );
 }

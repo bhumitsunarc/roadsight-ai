@@ -71,7 +71,12 @@ const DEFAULT_DEPTH_GRID_JSON = JSON.stringify(
 
 const estimateFormSchema = z
   .object({
-    shape_mode: z.enum(["rectangular", "elliptical", "pixel_depth_grid"]),
+    shape_mode: z.enum([
+      "rectangular",
+      "elliptical",
+      "bowl_paraboloid",
+      "pixel_depth_grid",
+    ]),
     length: z.coerce.number().optional(),
     width: z.coerce.number().optional(),
     depth: z.coerce.number().optional(),
@@ -226,7 +231,11 @@ export function EstimatesWorkspace() {
       form.setValue("depth", Number(dep));
       form.setValue("depth_unit", "m");
     }
-    if (shape === "rectangular" || shape === "elliptical") {
+    if (
+      shape === "rectangular" ||
+      shape === "elliptical" ||
+      shape === "bowl_paraboloid"
+    ) {
       form.setValue("shape_mode", shape);
     }
     if (verified === "estimated" || verified === "physically_verified") {
@@ -473,6 +482,9 @@ export function EstimatesWorkspace() {
                     </SelectItem>
                     <SelectItem value="elliptical">
                       Elliptical Cavity (π/4 × L × W × D)
+                    </SelectItem>
+                    <SelectItem value="bowl_paraboloid">
+                      Parabolic Bowl (1/2 × π/4 × L × W × D_max)
                     </SelectItem>
                     <SelectItem value="pixel_depth_grid">
                       Pixel Depth Grid Integration
@@ -857,6 +869,9 @@ export function EstimatesWorkspace() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label htmlFor="est-compaction">Compaction Allowance (%)</Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Use 0% when density is already compacted.
+                  </p>
                   <Input
                     id="est-compaction"
                     type="number"

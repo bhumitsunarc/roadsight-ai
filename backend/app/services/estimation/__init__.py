@@ -1,8 +1,10 @@
-"""Deterministic material estimation service exports."""
+"""Deterministic road repair material estimation and recommendation services."""
 
 from app.services.estimation.depth_integration import (
+    CrossSectionIntegrationResult,
     DepthIntegrationError,
     DepthIntegrationResult,
+    integrate_cross_sections,
     integrate_depth_grid,
 )
 from app.services.estimation.engine import (
@@ -12,16 +14,24 @@ from app.services.estimation.engine import (
     MaterialEstimationEngine,
     NormalizedDimensionsM,
     ShapeMode,
+    SurfaceCoatingRequest,
+    SurfaceCoatingResult,
     VerificationStatus,
 )
 from app.services.estimation.materials import (
-    MATERIAL_CODE_ALIASES,
     MaterialSpec,
     UnknownMaterialError,
     get_material_preset,
     list_material_presets,
     normalize_material_code,
     resolve_material_spec,
+)
+from app.services.estimation.recommender import (
+    MaterialRecommendationContext,
+    MaterialRecommendationPlan,
+    RecommendationPolicy,
+    RecommendedMaterialLineItem,
+    RuleBasedMaterialRecommender,
 )
 from app.services.estimation.units import (
     DensityUnit,
@@ -34,7 +44,7 @@ from app.services.estimation.units import (
 )
 
 __all__ = [
-    "MATERIAL_CODE_ALIASES",
+    "CrossSectionIntegrationResult",
     "DensityUnit",
     "DepthIntegrationError",
     "DepthIntegrationResult",
@@ -43,10 +53,17 @@ __all__ = [
     "EstimationValidationError",
     "LengthUnit",
     "MaterialEstimationEngine",
+    "MaterialRecommendationContext",
+    "MaterialRecommendationPlan",
     "MaterialSpec",
     "NormalizedDimensionsM",
     "PriceUnit",
+    "RecommendationPolicy",
+    "RecommendedMaterialLineItem",
+    "RuleBasedMaterialRecommender",
     "ShapeMode",
+    "SurfaceCoatingRequest",
+    "SurfaceCoatingResult",
     "UnitConversionError",
     "UnknownMaterialError",
     "VerificationStatus",
@@ -54,6 +71,7 @@ __all__ = [
     "convert_length_to_meters",
     "convert_price_to_per_kg",
     "get_material_preset",
+    "integrate_cross_sections",
     "integrate_depth_grid",
     "list_material_presets",
     "normalize_material_code",

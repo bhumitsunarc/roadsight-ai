@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import {
+  AlertTriangle,
   BookOpen,
   Camera,
   CheckCircle2,
@@ -20,6 +21,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -76,12 +78,23 @@ function escapeCsvCell(value: string | number | null | undefined): string {
   return str;
 }
 
+interface ExcludedMaterialNote {
+  material_code: string;
+  reason: string;
+}
+
 interface ParsedReportDetails {
   imageUrl: string | null;
   roadName: string | null;
   severity: string | null;
   damageType: string | null;
   confidenceScore: number | null;
+  measurementConfidence: number | null;
+  recommendedMethod: string | null;
+  recommendationReasons: string[];
+  excludedMaterials: ExcludedMaterialNote[];
+  assumptions: string[];
+  warnings: string[];
   measurements: AnalyzedMeasurementSummary | null;
   materials: AnalyzedMaterialItem[];
   repairSteps: string[];
@@ -98,6 +111,12 @@ function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
     severity: null,
     damageType: null,
     confidenceScore: null,
+    measurementConfidence: null,
+    recommendedMethod: null,
+    recommendationReasons: [],
+    excludedMaterials: [],
+    assumptions: [],
+    warnings: [],
     measurements: null,
     materials: [],
     repairSteps: [],
@@ -115,23 +134,57 @@ function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
     .map((m) => ({
       material_code: String(m.material_code ?? ""),
       material_name: String(m.material_name ?? m.material ?? "Repair Material"),
-      role: m.role === "bonding_coat" ? "bonding_coat" : "primary_fill",
+      role:
+        m.role === "bonding_coat"
+          ? "bonding_coat"
+          : m.role === "base_layer"
+            ? "base_layer"
+            : "primary_fill",
+      calculation_basis:
+        m.calculation_basis === "treated_surface_area"
+          ? "treated_surface_area"
+          : m.calculation_basis === "compacted_volume"
+            ? "compacted_volume"
+            : undefined,
       mass_kg: Number(m.mass_kg ?? 0) || 0,
       mass_tonnes: Number(m.mass_tonnes ?? 0) || 0,
       volume_m3: Number(m.volume_m3 ?? 0) || 0,
       compacted_density_kg_m3: Number(m.compacted_density_kg_m3 ?? 0) || 0,
+      application_rate_kg_m2:
+        typeof m.application_rate_kg_m2 === "number"
+          ? m.application_rate_kg_m2
+          : undefined,
       compaction_allowance_pct: Number(m.compaction_allowance_pct ?? 0) || 0,
       wastage_allowance_pct: Number(m.wastage_allowance_pct ?? 0) || 0,
       applicable_allowance_factor: Number(m.applicable_allowance_factor ?? 1) || 1,
       price_per_kg: Number(m.price_per_kg ?? 0) || 0,
+      price_available:
+        typeof m.price_available === "boolean" ? m.price_available : undefined,
+      price_source: typeof m.price_source === "string" ? m.price_source : undefined,
+      is_indicative_price:
+        typeof m.is_indicative_price === "boolean"
+          ? m.is_indicative_price
+          : undefined,
       estimated_cost: Number(m.estimated_cost ?? 0) || 0,
       currency: String(m.currency ?? t.currency ?? "USD"),
+      formula: typeof m.formula === "string" ? m.formula : undefined,
+      suitability_reason:
+        typeof m.suitability_reason === "string" ? m.suitability_reason : undefined,
     }));
 
   const rawMeas =
     t.measurements && typeof t.measurements === "object"
       ? (t.measurements as Record<string, unknown>)
       : null;
+
+  const rawShape = rawMeas ? String(rawMeas.shape_mode ?? "bowl_paraboloid") : "bowl_paraboloid";
+  const shapeMode: AnalyzedMeasurementSummary["shape_mode"] =
+    rawShape === "rectangular" ||
+    rawShape === "elliptical" ||
+    rawShape === "cross_section" ||
+    rawShape === "bowl_paraboloid"
+      ? rawShape
+      : "bowl_paraboloid";
 
   const measurements: AnalyzedMeasurementSummary | null = rawMeas
     ? {
@@ -140,15 +193,48 @@ function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
         depth_m: Number(rawMeas.depth_m ?? 0) || 0,
         surface_area_m2: Number(rawMeas.surface_area_m2 ?? 0) || 0,
         volume_m3: Number(rawMeas.volume_m3 ?? 0) || 0,
-        shape_mode:
-          rawMeas.shape_mode === "rectangular" ? "rectangular" : "elliptical",
+        shape_mode: shapeMode,
         verification_status: String(rawMeas.verification_status ?? "estimated"),
         calibration_status: String(rawMeas.calibration_status ?? "uncalibrated"),
+        measurement_source:
+          typeof rawMeas.measurement_source === "string"
+            ? rawMeas.measurement_source
+            : undefined,
+        calibration_reference:
+          typeof rawMeas.calibration_reference === "string"
+            ? rawMeas.calibration_reference
+            : undefined,
+        measurement_confidence:
+          typeof rawMeas.measurement_confidence === "number"
+            ? rawMeas.measurement_confidence
+            : undefined,
+        volume_formula:
+          typeof rawMeas.volume_formula === "string" ? rawMeas.volume_formula : undefined,
       }
     : null;
 
   const rawSteps = Array.isArray(t.repair_steps) ? t.repair_steps : [];
   const repairSteps = rawSteps.map((s) => String(s)).filter(Boolean);
+
+  const rawReasons = Array.isArray(t.recommendation_reasons)
+    ? t.recommendation_reasons
+    : [];
+  const recommendationReasons = rawReasons.map((s) => String(s)).filter(Boolean);
+
+  const rawExcluded = Array.isArray(t.excluded_materials) ? t.excluded_materials : [];
+  const excludedMaterials: ExcludedMaterialNote[] = rawExcluded
+    .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === "object"))
+    .map((e) => ({
+      material_code: String(e.material_code ?? ""),
+      reason: String(e.reason ?? ""),
+    }))
+    .filter((e) => e.material_code || e.reason);
+
+  const rawAssumptions = Array.isArray(t.assumptions) ? t.assumptions : [];
+  const assumptions = rawAssumptions.map((s) => String(s)).filter(Boolean);
+
+  const rawWarnings = Array.isArray(t.warnings) ? t.warnings : [];
+  const warnings = rawWarnings.map((s) => String(s)).filter(Boolean);
 
   const rawCitations = Array.isArray(t.rag_citations) ? t.rag_citations : [];
   const ragCitations: RagCitationSummary[] = rawCitations
@@ -182,6 +268,16 @@ function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
     damageType: typeof t.damage_type === "string" ? t.damage_type : null,
     confidenceScore:
       typeof t.confidence_score === "number" ? t.confidence_score : null,
+    measurementConfidence:
+      typeof t.measurement_confidence === "number"
+        ? t.measurement_confidence
+        : measurements?.measurement_confidence ?? null,
+    recommendedMethod:
+      typeof t.recommended_method === "string" ? t.recommended_method : null,
+    recommendationReasons,
+    excludedMaterials,
+    assumptions,
+    warnings,
     measurements,
     materials,
     repairSteps,
@@ -482,9 +578,20 @@ export function ReportsWorkspace() {
                           )}
                         </span>
                         {details.severity && <StatusBadge status={details.severity} />}
+                        {details.measurements && (
+                          <>
+                            <StatusBadge status={details.measurements.verification_status} />
+                            <StatusBadge status={details.measurements.calibration_status} />
+                          </>
+                        )}
                         {details.damageType && (
                           <Badge variant="outline" className="capitalize text-[11px]">
                             {details.damageType.replace(/_/g, " ")}
+                          </Badge>
+                        )}
+                        {details.measurementConfidence != null && (
+                          <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
+                            Dim. confidence: {Math.round(details.measurementConfidence * 100)}%
                           </Badge>
                         )}
                       </CardDescription>
@@ -503,6 +610,46 @@ export function ReportsWorkspace() {
                 </CardHeader>
 
                 <CardContent className="space-y-6 pt-5">
+                  {details.measurements &&
+                    (details.measurements.verification_status !== "physically_verified" ||
+                      details.warnings.length > 0) && (
+                      <Alert variant="warning">
+                        <AlertTriangle className="size-4" />
+                        <AlertTitle>Approximate / Uncalibrated Measurements</AlertTitle>
+                        <AlertDescription>
+                          {details.warnings[0] ||
+                            "These dimensions are visual estimates without field calibration and should be verified on-site before dispatching bulk repair materials."}
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
+                  {details.recommendedMethod && (
+                    <div className="rounded-md border border-border bg-raised/20 px-4 py-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-muted-foreground">
+                            Recommended Repair Method:{" "}
+                          </span>
+                          <strong className="text-foreground">
+                            {details.recommendedMethod}
+                          </strong>
+                        </div>
+                        {details.measurements?.calibration_reference && (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            Ref: {details.measurements.calibration_reference}
+                          </span>
+                        )}
+                      </div>
+                      {details.recommendationReasons.length > 0 && (
+                        <ul className="mt-2 list-disc space-y-0.5 pl-4 text-muted-foreground">
+                          {details.recommendationReasons.map((reason, idx) => (
+                            <li key={idx}>{reason}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
                   {/* Pothole Photo + Condition Overview */}
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
                     <div className="md:col-span-5">
@@ -564,9 +711,20 @@ export function ReportsWorkspace() {
 
                   {/* AI-Analyzed Measurements */}
                   <div>
-                    <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      <Ruler className="size-3.5" aria-hidden="true" />
-                      <span>AI-Analyzed Measurements</span>
+                    <h3 className="mb-2.5 flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="flex items-center gap-1.5">
+                        <Ruler className="size-3.5" aria-hidden="true" />
+                        <span>
+                          {details.measurements?.verification_status === "physically_verified"
+                            ? "Physically Verified Measurements"
+                            : "Estimated Dimensions (Uncalibrated)"}
+                        </span>
+                      </span>
+                      {details.measurements && (
+                        <span className="font-mono lowercase">
+                          {details.measurements.shape_mode.replace(/_/g, " ")}
+                        </span>
+                      )}
                     </h3>
                     {details.measurements ? (
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -619,30 +777,70 @@ export function ReportsWorkspace() {
                         <Table>
                           <TableHeader>
                             <TableRow className="bg-muted/40">
-                              <TableHead>Material</TableHead>
+                              <TableHead>Material &amp; Formula</TableHead>
                               <TableHead>Purpose</TableHead>
+                              <TableHead>Density / Rate</TableHead>
+                              <TableHead className="text-right">Allowance</TableHead>
                               <TableHead className="text-right">Quantity (kg)</TableHead>
-                              <TableHead className="text-right">Est. Cost</TableHead>
+                              <TableHead className="text-right">Cost</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
                             {details.materials.map((item, idx) => (
                               <TableRow key={`${item.material_code}-${idx}`}>
-                                <TableCell className="text-sm font-medium text-foreground">
-                                  {item.material_name}
+                                <TableCell className="align-top text-sm">
+                                  <div className="font-medium text-foreground">
+                                    {item.material_name}
+                                  </div>
+                                  {item.formula && (
+                                    <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                                      {item.formula}
+                                    </div>
+                                  )}
+                                  {item.suitability_reason && (
+                                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                                      {item.suitability_reason}
+                                    </div>
+                                  )}
                                 </TableCell>
-                                <TableCell className="text-xs text-muted-foreground">
+                                <TableCell className="align-top text-xs text-muted-foreground">
                                   {item.role === "primary_fill"
                                     ? "Primary Patch Mix"
-                                    : "Edge Bonding Coat"}
+                                    : item.role === "base_layer"
+                                      ? "Base Layer Course"
+                                      : "Edge Bonding Coat"}
                                 </TableCell>
-                                <TableCell className="text-right font-mono text-sm font-semibold tabular-nums">
+                                <TableCell className="align-top font-mono text-xs text-muted-foreground">
+                                  {item.calculation_basis === "treated_surface_area" &&
+                                  item.application_rate_kg_m2
+                                    ? `${item.application_rate_kg_m2.toFixed(2)} kg/m²`
+                                    : `${item.compacted_density_kg_m3} kg/m³`}
+                                </TableCell>
+                                <TableCell className="align-top text-right font-mono text-xs tabular-nums">
+                                  {item.applicable_allowance_factor.toFixed(2)}×
+                                </TableCell>
+                                <TableCell className="align-top text-right font-mono text-sm font-semibold tabular-nums">
                                   {item.mass_kg.toFixed(2)} kg
                                 </TableCell>
-                                <TableCell className="text-right font-mono text-xs tabular-nums">
-                                  {formatCurrency(
-                                    item.estimated_cost,
-                                    item.currency || details.currency
+                                <TableCell className="align-top text-right font-mono text-xs tabular-nums">
+                                  {item.price_available === false ? (
+                                    <span className="text-muted-foreground">Unavailable</span>
+                                  ) : item.price_per_kg > 0 || item.estimated_cost > 0 ? (
+                                    <>
+                                      <div>
+                                        {formatCurrency(
+                                          item.estimated_cost,
+                                          item.currency || details.currency
+                                        )}
+                                      </div>
+                                      <div className="text-[10px] text-muted-foreground">
+                                        {item.is_indicative_price === false
+                                          ? "Verified rate"
+                                          : "Indicative"}
+                                      </div>
+                                    </>
+                                  ) : (
+                                    <span className="text-muted-foreground">Unavailable</span>
                                   )}
                                 </TableCell>
                               </TableRow>
@@ -656,6 +854,42 @@ export function ReportsWorkspace() {
                       </p>
                     )}
                   </div>
+
+                  {/* Engineering Assumptions & Excluded Materials */}
+                  {(details.assumptions.length > 0 ||
+                    details.excludedMaterials.length > 0) && (
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      {details.assumptions.length > 0 && (
+                        <div className="rounded-md border border-border bg-card p-3.5 text-xs">
+                          <div className="font-semibold text-foreground">
+                            Calculation Assumptions
+                          </div>
+                          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-muted-foreground">
+                            {details.assumptions.map((assumption, idx) => (
+                              <li key={idx}>{assumption}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {details.excludedMaterials.length > 0 && (
+                        <div className="rounded-md border border-border bg-card p-3.5 text-xs">
+                          <div className="font-semibold text-foreground">
+                            Excluded Materials
+                          </div>
+                          <ul className="mt-1.5 space-y-1 text-muted-foreground">
+                            {details.excludedMaterials.map((ex, idx) => (
+                              <li key={`${ex.material_code}-${idx}`}>
+                                <span className="font-mono text-foreground">
+                                  {ex.material_code}
+                                </span>
+                                : {ex.reason}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Repair Guidance & Notes */}
                   {selectedReport.ai_narrative && (
@@ -719,12 +953,31 @@ export function ReportsWorkspace() {
                 />
               )}
 
+              {details.measurements &&
+                details.measurements.verification_status !== "physically_verified" && (
+                  <Alert variant="warning">
+                    <AlertTriangle className="size-4" />
+                    <AlertTitle>Estimated Uncalibrated Measurements</AlertTitle>
+                    <AlertDescription>
+                      {details.warnings[0] ||
+                        "Dimensions are approximate visual estimates and should be verified on-site before dispatch."}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+              {details.recommendedMethod && (
+                <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-xs">
+                  <span className="text-muted-foreground">Recommended Method: </span>
+                  <strong className="text-foreground">{details.recommendedMethod}</strong>
+                </div>
+              )}
+
               <p className="whitespace-pre-wrap leading-relaxed text-foreground">
                 {selectedReport.summary_markdown}
               </p>
 
               {details.measurements && (
-                <div className="grid grid-cols-4 gap-2 rounded-md border border-border bg-muted/20 p-3 text-xs">
+                <div className="grid grid-cols-5 gap-2 rounded-md border border-border bg-muted/20 p-3 text-xs">
                   <div>
                     <span className="block text-muted-foreground">Length</span>
                     <span className="font-mono font-semibold">
@@ -744,6 +997,12 @@ export function ReportsWorkspace() {
                     </span>
                   </div>
                   <div>
+                    <span className="block text-muted-foreground">Area</span>
+                    <span className="font-mono font-semibold">
+                      {details.measurements.surface_area_m2.toFixed(3)} m²
+                    </span>
+                  </div>
+                  <div>
                     <span className="block text-muted-foreground">Volume</span>
                     <span className="font-mono font-semibold">
                       {details.measurements.volume_m3.toFixed(4)} m³
@@ -758,6 +1017,8 @@ export function ReportsWorkspace() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>Material</TableHead>
+                        <TableHead>Density / Rate</TableHead>
+                        <TableHead className="text-right">Allowance</TableHead>
                         <TableHead className="text-right">Quantity (kg)</TableHead>
                         <TableHead className="text-right">Cost</TableHead>
                       </TableRow>
@@ -765,17 +1026,42 @@ export function ReportsWorkspace() {
                     <TableBody>
                       {details.materials.map((item, idx) => (
                         <TableRow key={`${item.material_code}-${idx}`}>
-                          <TableCell>{item.material_name}</TableCell>
+                          <TableCell>
+                            <div className="font-medium">{item.material_name}</div>
+                            {item.formula && (
+                              <div className="font-mono text-[11px] text-muted-foreground">
+                                {item.formula}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-muted-foreground">
+                            {item.calculation_basis === "treated_surface_area" &&
+                            item.application_rate_kg_m2
+                              ? `${item.application_rate_kg_m2.toFixed(2)} kg/m²`
+                              : `${item.compacted_density_kg_m3} kg/m³`}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs">
+                            {item.applicable_allowance_factor.toFixed(2)}×
+                          </TableCell>
                           <TableCell className="text-right font-mono font-semibold">
                             {item.mass_kg.toFixed(2)} kg
                           </TableCell>
-                          <TableCell className="text-right font-mono">
-                            {formatCurrency(item.estimated_cost, item.currency)}
+                          <TableCell className="text-right font-mono text-xs">
+                            {item.price_available === false
+                              ? "Unavailable"
+                              : `${formatCurrency(item.estimated_cost, item.currency)}${item.is_indicative_price !== false ? " (Indicative)" : ""}`}
                           </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
                   </Table>
+                </div>
+              )}
+
+              {details.assumptions.length > 0 && (
+                <div className="rounded-md border border-border bg-muted/10 p-3 text-xs text-muted-foreground">
+                  <strong className="text-foreground">Assumptions: </strong>
+                  {details.assumptions.join(" ")}
                 </div>
               )}
             </div>

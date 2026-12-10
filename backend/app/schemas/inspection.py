@@ -159,11 +159,15 @@ class InspectionUploadResponse(BaseModel):
 
 
 class AnalyzedMaterialItem(BaseModel):
-    """Deterministic material calculation item produced after image analysis."""
+    """Deterministic material calculation item produced after image or manual analysis."""
 
     material_code: str
     material_name: str
-    role: Literal["primary_fill", "bonding_coat"]
+    role: Literal["primary_fill", "bonding_coat", "base_layer"]
+    calculation_basis: Literal["compacted_volume", "treated_surface_area"] = "compacted_volume"
+    layer_thickness_m: float | None = None
+    treated_area_m2: float | None = None
+    application_rate_kg_m2: float | None = None
     mass_kg: float = Field(ge=0.0)
     mass_tonnes: float = Field(ge=0.0)
     volume_m3: float = Field(ge=0.0)
@@ -171,22 +175,36 @@ class AnalyzedMaterialItem(BaseModel):
     compaction_allowance_pct: float = Field(ge=0.0)
     wastage_allowance_pct: float = Field(ge=0.0)
     applicable_allowance_factor: float = Field(ge=1.0)
+    base_mass_kg: float = Field(ge=0.0, default=0.0)
     price_per_kg: float = Field(ge=0.0)
+    price_available: bool = True
+    is_indicative_price: bool = True
+    price_source: str = "Catalog Indicative Default"
     estimated_cost: float = Field(ge=0.0)
     currency: str = "USD"
+    formula: str = ""
+    suitability_reason: str = ""
 
 
 class AnalyzedMeasurementSummary(BaseModel):
-    """AI-analyzed geometric dimensions stored with each logged pothole."""
+    """Geometric dimensions and provenance metadata stored with each logged pothole."""
 
     length_m: float = Field(gt=0.0)
     width_m: float = Field(gt=0.0)
     depth_m: float = Field(gt=0.0)
     surface_area_m2: float = Field(gt=0.0)
     volume_m3: float = Field(gt=0.0)
-    shape_mode: Literal["rectangular", "elliptical"]
+    shape_mode: Literal[
+        "rectangular", "elliptical", "bowl_paraboloid", "cross_section", "pixel_depth_grid"
+    ]
+    measurement_source: str = "ai_uncalibrated_rgb"
     verification_status: str = "estimated"
     calibration_status: str = "uncalibrated"
+    calibration_method: str | None = None
+    calibration_reference: str | None = None
+    is_manually_verified: bool = False
+    measurement_confidence: float = Field(default=0.4, ge=0.0, le=1.0)
+    volume_formula: str = ""
 
 
 class RagCitationSummary(BaseModel):
@@ -213,8 +231,14 @@ class PotholeImageAnalysisResponse(BaseModel):
     damage_type: str
     severity: Literal["critical", "high", "medium", "low"]
     confidence_score: float = Field(ge=0.0, le=1.0)
+    measurement_confidence: float = Field(default=0.4, ge=0.0, le=1.0)
+    recommended_method: str = ""
     condition_summary: str
     material_rationale: str
+    recommendation_reasons: list[str] = Field(default_factory=list)
+    excluded_materials: list[dict[str, str]] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
     recommended_repair_steps: list[str] = Field(default_factory=list)
     measurements: AnalyzedMeasurementSummary | None = None
     materials: list[AnalyzedMaterialItem] = Field(default_factory=list)

@@ -3,18 +3,39 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import get_db_session
+from app.api.deps import get_db_session, get_estimation_engine
+from app.api.v1.endpoints.materials import load_db_material_specs
+from app.core.constants import DEFAULT_CURRENCY
 from app.core.exceptions import NotFoundError
+from app.models.estimate import Estimate
 from app.models.inspection import Inspection
+from app.models.material import Material
+from app.models.measurement import Measurement
 from app.models.pothole import Pothole
+from app.models.report import Report
 from app.schemas.common import IDResponse, ListResponse, orm_to_dict
+from app.services.estimation import (
+    MaterialEstimationEngine,
+    convert_length_to_meters,
+)
+from app.services.estimation.recommender import (
+    RepairUrgency,
+    RoadSurfaceType,
+    SurfaceCondition,
+    TrafficLevel,
+    WeatherCondition,
+)
+from app.services.estimation.units import LengthUnit
+from app.services.estimation.workflow import evaluate_measurement_and_materials
 
 router = APIRouter(prefix="/potholes", tags=["Potholes"])
 
@@ -43,6 +64,28 @@ class PotholeUpdateRequest(BaseModel):
     notes: str | None = None
 
 
+class PotholeVerifyMeasurementRequest(BaseModel):
+    """Payload to supply verified manual measurements and recalculate repair quantities."""
+
+    length: float = Field(gt=0)
+    width: float = Field(gt=0)
+    depth: float = Field(gt=0)
+    dimension_unit: LengthUnit = "m"
+    depth_unit: LengthUnit | None = None
+    shape_mode: Literal["bowl_paraboloid", "elliptical", "rectangular"] = "elliptical"
+    surface_condition: SurfaceCondition = "dry"
+    road_surface_type: RoadSurfaceType = "asphalt"
+    traffic_level: TrafficLevel = "medium"
+    repair_urgency: RepairUrgency = "permanent"
+    weather_condition: WeatherCondition = "dry_warm"
+    base_layer_damaged: bool = False
+    preferred_material_code: str | None = None
+    calibration_reference: str = Field(
+        default="Field tape / straightedge verification", max_length=200
+    )
+    currency: str = Field(default=DEFAULT_CURRENCY, min_length=3, max_length=3)
+
+
 def _serialize_pothole(p: Pothole) -> dict[str, Any]:
     data = orm_to_dict(p)
     data["image_url"] = (
@@ -58,13 +101,21 @@ def _serialize_pothole(p: Pothole) -> dict[str, Any]:
 
     latest_meas = None
     if p.measurements:
-        ordered_m = sorted(p.measurements, key=lambda m: m.created_at, reverse=True)
+        ordered_m = sorted(
+            p.measurements,
+            key=lambda m: m.created_at.replace(tzinfo=None) if m.created_at else datetime.min,
+            reverse=True,
+        )
         latest_meas = orm_to_dict(ordered_m[0])
     data["latest_measurement"] = latest_meas
 
     latest_est = None
     if p.estimates:
-        ordered_e = sorted(p.estimates, key=lambda e: e.created_at, reverse=True)
+        ordered_e = sorted(
+            p.estimates,
+            key=lambda e: e.created_at.replace(tzinfo=None) if e.created_at else datetime.min,
+            reverse=True,
+        )
         est = ordered_e[0]
         latest_est = orm_to_dict(est)
         # Convert Decimal fields cleanly to floats for JSON serialization
@@ -188,3 +239,164 @@ def delete_pothole(
         raise NotFoundError(f"Pothole {pothole_id} was not found.")
     db.delete(pothole)
     db.commit()
+
+
+@router.patch(
+    "/{pothole_id}/measurement",
+    summary="Verify pothole measurements and recalculate materials & report",
+)
+def verify_pothole_measurement(
+    pothole_id: uuid.UUID,
+    payload: PotholeVerifyMeasurementRequest,
+    db: Session = Depends(get_db_session),
+    engine: MaterialEstimationEngine = Depends(get_estimation_engine),
+) -> dict[str, Any]:
+    """Recalculate volume, rule-based materials, and linked report from verified dimensions."""
+    pothole = db.scalar(
+        select(Pothole)
+        .options(selectinload(Pothole.inspection))
+        .where(Pothole.id == pothole_id)
+    )
+    if pothole is None:
+        raise NotFoundError(f"Pothole {pothole_id} was not found.")
+
+    length_m = convert_length_to_meters(payload.length, payload.dimension_unit, field_name="length")
+    width_m = convert_length_to_meters(payload.width, payload.dimension_unit, field_name="width")
+    depth_m = convert_length_to_meters(
+        payload.depth, payload.depth_unit or payload.dimension_unit, field_name="depth"
+    )
+
+    currency = payload.currency.strip().upper()[:3] or DEFAULT_CURRENCY
+    db_specs = load_db_material_specs(db, currency=currency)
+
+    bundle = evaluate_measurement_and_materials(
+        length_m=length_m,
+        width_m=width_m,
+        depth_m=depth_m,
+        shape_mode=payload.shape_mode,
+        measurement_source="manual",
+        verification_status="physically_verified",
+        calibration_status="calibrated",
+        calibration_method="manual_field_verification",
+        calibration_reference=payload.calibration_reference,
+        is_manually_verified=True,
+        measurement_confidence=0.95,
+        surface_condition=payload.surface_condition,
+        road_surface_type=payload.road_surface_type,
+        traffic_level=payload.traffic_level,
+        repair_urgency=payload.repair_urgency,
+        base_layer_damaged=payload.base_layer_damaged,
+        weather_condition=payload.weather_condition,
+        preferred_material_code=payload.preferred_material_code,
+        currency=currency,
+        db_specs=db_specs,
+        estimation_engine=engine,
+    )
+
+    measurement_row = Measurement(
+        pothole_id=pothole.id,
+        length_m=bundle.length_m,
+        width_m=bundle.width_m,
+        depth_m=bundle.depth_m,
+        surface_area_m2=bundle.surface_area_m2,
+        volume_m3=bundle.volume_m3,
+        methodology=bundle.shape_mode,
+        measurement_source="manual",
+        verification_status="physically_verified",
+        calibration_status="calibrated",
+        calibration_method="manual_field_verification",
+        calibration_reference=payload.calibration_reference,
+        is_manually_verified=True,
+        confidence_score=bundle.measurement_confidence,
+        assumptions_json=bundle.assumptions,
+    )
+    db.add(measurement_row)
+    db.flush()
+
+    plan = bundle.plan
+    primary_line = plan.materials[0]
+    material_orm = db.scalar(select(Material).where(Material.code == primary_line.material_code))
+
+    materials_dump = [m.model_dump() for m in plan.materials]
+    estimate_row = Estimate(
+        inspection_id=pothole.inspection_id,
+        pothole_id=pothole.id,
+        measurement_id=measurement_row.id,
+        material_id=material_orm.id if material_orm is not None else None,
+        material_code=primary_line.material_code,
+        material_name=primary_line.material_name,
+        volume_m3=bundle.volume_m3,
+        compacted_density_kg_m3=primary_line.compacted_density_kg_m3,
+        compaction_allowance_pct=primary_line.compaction_allowance_pct,
+        wastage_allowance_pct=primary_line.wastage_allowance_pct,
+        applicable_allowance_factor=primary_line.applicable_allowance_factor,
+        mass_kg=primary_line.mass_kg,
+        price_per_kg=Decimal(str(primary_line.price_per_kg)),
+        estimated_cost=Decimal(str(primary_line.estimated_cost)),
+        currency=primary_line.currency,
+        verification_status="physically_verified",
+        breakdown_json={
+            "recommended_method": plan.recommended_method,
+            "materials": materials_dump,
+            "excluded_materials": plan.excluded_materials,
+            "recommendation_reasons": plan.reasons,
+            "total_mass_kg": plan.total_mass_kg,
+            "total_estimated_cost": plan.total_estimated_cost,
+            "warnings": bundle.warnings,
+            "deterministic_engine": True,
+        },
+        assumptions_json=bundle.assumptions,
+    )
+    db.add(estimate_row)
+
+    # Keep linked inspection Report synchronized with verified measurements
+    reports = db.scalars(
+        select(Report).where(Report.inspection_id == pothole.inspection_id)
+    ).all()
+    for rep in reports:
+        existing_totals = dict(rep.totals_json or {})
+        existing_totals.update(
+            {
+                "measurement_confidence": bundle.measurement_confidence,
+                "recommended_method": plan.recommended_method,
+                "recommendation_reasons": plan.reasons,
+                "excluded_materials": plan.excluded_materials,
+                "assumptions": bundle.assumptions,
+                "warnings": bundle.warnings,
+                "measurements": {
+                    "length_m": measurement_row.length_m,
+                    "width_m": measurement_row.width_m,
+                    "depth_m": measurement_row.depth_m,
+                    "surface_area_m2": bundle.surface_area_m2,
+                    "volume_m3": measurement_row.volume_m3,
+                    "shape_mode": bundle.shape_mode,
+                    "measurement_source": "manual",
+                    "verification_status": "physically_verified",
+                    "calibration_status": "calibrated",
+                    "calibration_method": "manual_field_verification",
+                    "calibration_reference": payload.calibration_reference,
+                    "is_manually_verified": True,
+                    "measurement_confidence": bundle.measurement_confidence,
+                    "volume_formula": bundle.volume_formula,
+                },
+                "materials": materials_dump,
+                "total_volume_m3": measurement_row.volume_m3,
+                "total_mass_kg": plan.total_mass_kg,
+                "total_cost_usd": plan.total_estimated_cost,
+                "currency": currency,
+            }
+        )
+        rep.totals_json = existing_totals
+
+    db.commit()
+    loaded = db.scalar(
+        select(Pothole)
+        .options(
+            selectinload(Pothole.inspection),
+            selectinload(Pothole.measurements),
+            selectinload(Pothole.estimates),
+        )
+        .where(Pothole.id == pothole.id)
+    )
+    assert loaded is not None
+    return _serialize_pothole(loaded)

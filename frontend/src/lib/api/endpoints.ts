@@ -30,6 +30,7 @@ import type {
   PotholeImageAnalysisResponse,
   PotholeRecord,
   PotholeUpdateRequest,
+  PotholeVerifyMeasurementRequest,
   ProjectCreateRequest,
   ProjectRecord,
   ReportCreateRequest,
@@ -463,6 +464,20 @@ export function useAnalyzePotholeMutation() {
       visionModel?: string;
       currency?: string;
       notes?: string;
+      surfaceCondition?: string;
+      roadSurfaceType?: string;
+      trafficLevel?: string;
+      repairUrgency?: string;
+      baseLayerDamaged?: boolean;
+      geometryShapeMode?: string;
+      manualLengthM?: number;
+      manualWidthM?: number;
+      manualDepthM?: number;
+      referenceObjectLabel?: string;
+      referenceRealMm?: number;
+      referencePx?: number;
+      potholeLengthPx?: number;
+      potholeWidthPx?: number;
       onProgress?: (percent: number) => void;
     }
   >({
@@ -474,6 +489,20 @@ export function useAnalyzePotholeMutation() {
       visionModel,
       currency,
       notes,
+      surfaceCondition,
+      roadSurfaceType,
+      trafficLevel,
+      repairUrgency,
+      baseLayerDamaged,
+      geometryShapeMode,
+      manualLengthM,
+      manualWidthM,
+      manualDepthM,
+      referenceObjectLabel,
+      referenceRealMm,
+      referencePx,
+      potholeLengthPx,
+      potholeWidthPx,
       onProgress,
     }) => {
       const formData = new FormData();
@@ -486,6 +515,32 @@ export function useAnalyzePotholeMutation() {
       }
       if (currency?.trim()) formData.append("currency", currency.trim());
       if (notes?.trim()) formData.append("notes", notes.trim());
+      if (surfaceCondition && surfaceCondition !== "unknown") {
+        formData.append("surface_condition", surfaceCondition);
+      }
+      if (roadSurfaceType) formData.append("road_surface_type", roadSurfaceType);
+      if (trafficLevel) formData.append("traffic_level", trafficLevel);
+      if (repairUrgency) formData.append("repair_urgency", repairUrgency);
+      if (baseLayerDamaged !== undefined) {
+        formData.append("base_layer_damaged", String(baseLayerDamaged));
+      }
+      if (geometryShapeMode && geometryShapeMode !== "auto") {
+        formData.append("geometry_shape_mode", geometryShapeMode);
+      }
+      if (manualLengthM && manualWidthM && manualDepthM) {
+        formData.append("manual_length_m", String(manualLengthM));
+        formData.append("manual_width_m", String(manualWidthM));
+        formData.append("manual_depth_m", String(manualDepthM));
+      }
+      if (referenceObjectLabel?.trim()) {
+        formData.append("reference_object_label", referenceObjectLabel.trim());
+      }
+      if (referenceRealMm && referencePx && potholeLengthPx && potholeWidthPx) {
+        formData.append("reference_real_mm", String(referenceRealMm));
+        formData.append("reference_px", String(referencePx));
+        formData.append("pothole_length_px", String(potholeLengthPx));
+        formData.append("pothole_width_px", String(potholeWidthPx));
+      }
 
       const { data } = await apiClient.post<PotholeImageAnalysisResponse>(
         "/inspections/analyze-pothole",
@@ -539,6 +594,28 @@ export function useDeletePotholeMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["potholes"] });
+    },
+  });
+}
+
+export function useVerifyPotholeMeasurementMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    PotholeRecord,
+    ApiError,
+    { potholeId: string; payload: PotholeVerifyMeasurementRequest }
+  >({
+    mutationFn: async ({ potholeId, payload }) => {
+      const { data } = await apiClient.patch<PotholeRecord>(
+        `/potholes/${potholeId}/measurement`,
+        payload
+      );
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["potholes"] });
+      queryClient.invalidateQueries({ queryKey: ["reports"] });
+      queryClient.invalidateQueries({ queryKey: ["measurements"] });
     },
   });
 }

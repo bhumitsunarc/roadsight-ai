@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     health,
     inspections,
     knowledge_documents,
+    materials,
     measurements,
     potholes,
     projects,
@@ -32,3 +33,4 @@ api_v1_router.include_router(potholes.router)
 api_v1_router.include_router(measurements.router)
 api_v1_router.include_router(reports.router)
 api_v1_router.include_router(knowledge_documents.router)
+api_v1_router.include_router(materials.router)
