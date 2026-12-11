@@ -34,6 +34,8 @@ class InspectionImageRead(ORMBaseSchema):
     duration_seconds: float | None = None
     latitude: float | None = None
     longitude: float | None = None
+    gps_source: str = "none"
+    gps_accuracy_m: float | None = None
     captured_at: datetime | None = None
     calibration_status: str = "uncalibrated"
     annotated_image_url: str | None = None
@@ -62,6 +64,9 @@ class PotholeSummary(ORMBaseSchema):
     segmentation_polygon_json: list[Any] | dict[str, Any] | None = None
     latitude: float | None = None
     longitude: float | None = None
+    gps_source: str = "none"
+    gps_accuracy_m: float | None = None
+    gps_is_approximate: bool = False
     repair_status: str
     notes: str | None = None
     created_at: datetime
@@ -80,6 +85,8 @@ class InspectionCreateRequest(BaseModel):
     capture_source: CaptureSource = "manual_upload"
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    gps_source: str = Field(default="manual", max_length=32)
+    gps_accuracy_m: float | None = Field(default=None, ge=0.0)
     captured_at: datetime | None = None
     weather_conditions: str | None = Field(default=None, max_length=100)
     metadata_json: dict[str, Any] = Field(default_factory=dict)
@@ -107,6 +114,8 @@ class InspectionSummary(ORMBaseSchema):
     captured_at: datetime | None = None
     latitude: float | None = None
     longitude: float | None = None
+    gps_source: str = "none"
+    gps_accuracy_m: float | None = None
     image_count: int = 0
     pothole_count: int = 0
     created_at: datetime
@@ -138,6 +147,8 @@ class InspectionDetailResponse(ORMBaseSchema):
     capture_source: str
     latitude: float | None = None
     longitude: float | None = None
+    gps_source: str = "none"
+    gps_accuracy_m: float | None = None
     geometry_geojson: dict[str, Any] | None = None
     weather_conditions: str | None = None
     captured_at: datetime | None = None
@@ -164,6 +175,10 @@ class InspectionUploadResponse(BaseModel):
     storage_key: str
     status: str
     cv_pipeline_status: CVPipelineStatus
+    latitude: float | None = None
+    longitude: float | None = None
+    gps_source: str = "none"
+    gps_accuracy_m: float | None = None
 
 
 class AnalyzedMaterialItem(BaseModel):
@@ -323,4 +338,9 @@ class PotholeImageAnalysisResponse(BaseModel):
     total_potholes: int = 1
     estimated_pothole_count: int = 1
     pothole_breakdown: list[PotholeAnalysisBreakdownItem] = Field(default_factory=list)
+    gps_latitude: float | None = None
+    gps_longitude: float | None = None
+    gps_source: str = "none"
+    gps_accuracy_m: float | None = None
+    gps_is_approximate: bool = False
 

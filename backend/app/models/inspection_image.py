@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from app.db.types import GUID, JSONDict
+from app.db.types import GUID, JSONDict, SpatialGeometry
 
 if TYPE_CHECKING:
     from app.models.inspection import Inspection
@@ -33,6 +33,18 @@ class InspectionImage(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("file_size_bytes >= 0", name="file_size_non_negative"),
         CheckConstraint("media_type IN ('image', 'video')", name="valid_media_type"),
+        CheckConstraint(
+            "latitude IS NULL OR (latitude >= -90.0 AND latitude <= 90.0)",
+            name="latitude_range",
+        ),
+        CheckConstraint(
+            "longitude IS NULL OR (longitude >= -180.0 AND longitude <= 180.0)",
+            name="longitude_range",
+        ),
+        CheckConstraint(
+            "gps_accuracy_m IS NULL OR gps_accuracy_m >= 0.0",
+            name="gps_accuracy_non_negative",
+        ),
     )
 
     inspection_id: Mapped[uuid.UUID] = mapped_column(
@@ -53,6 +65,11 @@ class InspectionImage(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gps_source: Mapped[str] = mapped_column(String(32), default="none", nullable=False)
+    gps_accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    geom: Mapped[Any | None] = mapped_column(
+        SpatialGeometry(geometry_type="POINT", srid=4326), nullable=True
+    )
     captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     calibration_status: Mapped[str] = mapped_column(
         String(32), default="uncalibrated", nullable=False

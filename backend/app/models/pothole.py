@@ -5,11 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from app.db.types import GUID, JSONDict
+from app.db.types import GUID, JSONDict, SpatialGeometry
 
 if TYPE_CHECKING:
     from app.models.estimate import Estimate
@@ -35,6 +35,10 @@ class Pothole(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             "longitude IS NULL OR (longitude >= -180.0 AND longitude <= 180.0)",
             name="longitude_range",
+        ),
+        CheckConstraint(
+            "gps_accuracy_m IS NULL OR gps_accuracy_m >= 0.0",
+            name="gps_accuracy_non_negative",
         ),
     )
 
@@ -67,7 +71,13 @@ class Pothole(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gps_source: Mapped[str] = mapped_column(String(48), default="none", nullable=False)
+    gps_accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gps_is_approximate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     geometry_geojson: Mapped[dict[str, Any] | None] = mapped_column(JSONDict(), nullable=True)
+    geom: Mapped[Any | None] = mapped_column(
+        SpatialGeometry(geometry_type="POINT", srid=4326), nullable=True
+    )
     repair_status: Mapped[str] = mapped_column(
         String(32), default="open", nullable=False, index=True
     )

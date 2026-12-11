@@ -470,6 +470,9 @@ export interface PotholeRecord {
   } | null;
   latitude: number | null;
   longitude: number | null;
+  gps_source?: string;
+  gps_accuracy_m?: number | null;
+  gps_is_approximate?: boolean;
   repair_status: "open" | "scheduled" | "in_progress" | "repaired" | string;
   notes: string | null;
   latest_measurement?: MeasurementRecord | null;
@@ -588,6 +591,11 @@ export interface PotholeImageAnalysisResponse {
   total_potholes?: number;
   estimated_pothole_count?: number;
   pothole_breakdown?: PotholeAnalysisBreakdownItem[];
+  gps_latitude?: number | null;
+  gps_longitude?: number | null;
+  gps_source?: string;
+  gps_accuracy_m?: number | null;
+  gps_is_approximate?: boolean;
 }
 
 export interface PotholeVerifyMeasurementRequest {
@@ -697,4 +705,184 @@ export interface ReportCreateRequest {
   report_type?: string;
   status?: string;
   summary_markdown?: string | null;
+}
+
+export type SpatialEngine = "postgis" | "sqlite_haversine";
+
+export interface GeoPotholeItem {
+  pothole_id: string;
+  inspection_id: string;
+  project_id: string | null;
+  road_id: string | null;
+  project_name: string | null;
+  road_name: string | null;
+  inspection_title: string | null;
+  label: string;
+  severity: "critical" | "high" | "medium" | "low" | string;
+  repair_status: string;
+  confidence_score: number | null;
+  latitude: number;
+  longitude: number;
+  gps_source: string;
+  gps_accuracy_m: number | null;
+  gps_is_approximate: boolean;
+  distance_m: number | null;
+  length_m: number | null;
+  width_m: number | null;
+  depth_m: number | null;
+  surface_area_m2: number | null;
+  volume_m3: number | null;
+  recommended_material_name: string | null;
+  total_mass_kg: number | null;
+  estimated_cost: number | null;
+  currency: string;
+  inspection_date: string;
+  image_url: string | null;
+  annotated_image_url: string | null;
+  geometry_geojson: { type: string; coordinates: number[] } | null;
+}
+
+export interface GeoPotholeListResponse {
+  items: GeoPotholeItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  spatial_engine: SpatialEngine;
+}
+
+export interface GeoInspectionMarkerItem {
+  inspection_id: string;
+  title: string;
+  road_id: string | null;
+  project_id: string | null;
+  road_name: string | null;
+  status: string;
+  capture_source: string;
+  latitude: number;
+  longitude: number;
+  gps_source: string;
+  gps_accuracy_m: number | null;
+  pothole_count: number;
+  captured_at: string | null;
+  created_at: string;
+}
+
+export interface GeoRoadCorridorItem {
+  road_id: string;
+  project_id: string | null;
+  project_name: string | null;
+  name: string;
+  road_code: string | null;
+  surface_type: string;
+  length_km: number | null;
+  lanes: number | null;
+  start_lat: number | null;
+  start_lng: number | null;
+  end_lat: number | null;
+  end_lng: number | null;
+  route_geojson: { type: "LineString"; coordinates: number[][] } | null;
+  pothole_count: number;
+  critical_count: number;
+  high_count: number;
+  medium_count: number;
+  low_count: number;
+  potholes_per_km: number | null;
+}
+
+export interface GeoRoadListResponse {
+  items: GeoRoadCorridorItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  spatial_engine: SpatialEngine;
+}
+
+export interface GeoHeatmapPoint {
+  latitude: number;
+  longitude: number;
+  weight: number;
+  count: number;
+  max_severity: string;
+}
+
+export interface GeoHeatmapResponse {
+  points: GeoHeatmapPoint[];
+  total_mapped_potholes: number;
+  spatial_engine: SpatialEngine;
+}
+
+export interface GeoRoadDamageRankItem {
+  road_id: string | null;
+  road_name: string;
+  pothole_count: number;
+  critical_high_count: number;
+  total_mass_kg: number;
+  length_km: number | null;
+  potholes_per_km: number | null;
+}
+
+export interface GeoAreaDensityItem {
+  zone_label: string;
+  center_lat: number;
+  center_lng: number;
+  pothole_count: number;
+  critical_high_count: number;
+}
+
+export interface GeoStatisticsResponse {
+  total_inspections: number;
+  mapped_inspections: number;
+  total_potholes: number;
+  mapped_potholes: number;
+  unmapped_potholes: number;
+  inspection_coverage_pct: number;
+  severity_distribution: Record<string, number>;
+  most_damaged_roads: GeoRoadDamageRankItem[];
+  area_density: GeoAreaDensityItem[];
+  mapped_total_mass_kg: number;
+  mapped_total_cost: number;
+  inspection_markers: GeoInspectionMarkerItem[];
+  spatial_engine: SpatialEngine;
+}
+
+export interface GeoLocationInspectionEntry {
+  inspection_id: string;
+  title: string;
+  road_name: string | null;
+  status: string;
+  captured_at: string | null;
+  created_at: string;
+  distance_m: number;
+  latitude: number;
+  longitude: number;
+  pothole_count: number;
+  open_potholes: number;
+  repaired_potholes: number;
+  critical_high_count: number;
+  total_volume_m3: number;
+  total_mass_kg: number;
+}
+
+export interface GeoInspectionHistoryResponse {
+  center_lat: number;
+  center_lng: number;
+  radius_m: number;
+  total_inspections: number;
+  entries: GeoLocationInspectionEntry[];
+  condition_trend: "insufficient_data" | "worsening" | "improving" | "stable";
+  pothole_delta: number;
+  spatial_engine: SpatialEngine;
+}
+
+export interface GeospatialFilterParams {
+  page?: number;
+  page_size?: number;
+  project_id?: string;
+  road_id?: string;
+  severity?: string;
+  repair_status?: string;
+  date_from?: string;
+  date_to?: string;
+  bbox?: string;
 }

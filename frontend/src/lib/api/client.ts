@@ -22,6 +22,28 @@ export const apiClient = axios.create({
   },
 });
 
+let authTokenGetter: (() => Promise<string | null>) | null = null;
+
+export function setAuthTokenGetter(
+  getter: (() => Promise<string | null>) | null
+): void {
+  authTokenGetter = getter;
+}
+
+apiClient.interceptors.request.use(async (config) => {
+  if (!authTokenGetter) return config;
+  try {
+    const token = await authTokenGetter();
+    if (token) {
+      config.headers = config.headers ?? {};
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // Allow unauthenticated fallback when Clerk session token is unavailable
+  }
+  return config;
+});
+
 function isApiErrorEnvelope(payload: unknown): payload is ApiErrorEnvelope {
   if (!payload || typeof payload !== "object") return false;
   const maybe = payload as Partial<ApiErrorEnvelope>;

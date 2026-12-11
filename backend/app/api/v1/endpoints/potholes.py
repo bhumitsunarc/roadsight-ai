@@ -36,6 +36,11 @@ from app.services.estimation.recommender import (
 )
 from app.services.estimation.units import LengthUnit
 from app.services.estimation.workflow import evaluate_measurement_and_materials
+from app.services.geospatial import (
+    derive_pothole_gps,
+    make_postgis_point_expr,
+    point_geojson,
+)
 
 router = APIRouter(prefix="/potholes", tags=["Potholes"])
 
@@ -52,6 +57,8 @@ class PotholeCreateRequest(BaseModel):
     detection_source: str = Field(default="manual", max_length=64)
     latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
     longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    gps_source: str | None = Field(default=None, max_length=48)
+    gps_accuracy_m: float | None = Field(default=None, ge=0.0)
     repair_status: str = Field(default="open", max_length=32)
     notes: str | None = None
 
@@ -183,19 +190,35 @@ def create_pothole(
     db: Session = Depends(get_db_session),
 ) -> IDResponse:
     """Create a new pothole record."""
-    if db.get(Inspection, payload.inspection_id) is None:
+    inspection = db.get(Inspection, payload.inspection_id)
+    if inspection is None:
         raise NotFoundError(f"Inspection {payload.inspection_id} was not found.")
+
+    lat, lng, gps_src, gps_acc, gps_approx = derive_pothole_gps(
+        pothole_lat=payload.latitude,
+        pothole_lng=payload.longitude,
+        pothole_source=payload.gps_source,
+        pothole_accuracy_m=payload.gps_accuracy_m,
+        inspection_lat=inspection.latitude,
+        inspection_lng=inspection.longitude,
+        inspection_accuracy_m=inspection.gps_accuracy_m,
+    )
 
     pothole = Pothole(
         inspection_id=payload.inspection_id,
         image_id=payload.image_id,
-        road_id=payload.road_id,
+        road_id=payload.road_id or inspection.road_id,
         label=payload.label,
         severity=payload.severity,
         confidence_score=payload.confidence_score,
         detection_source=payload.detection_source,
-        latitude=payload.latitude,
-        longitude=payload.longitude,
+        latitude=lat,
+        longitude=lng,
+        gps_source=gps_src,
+        gps_accuracy_m=gps_acc,
+        gps_is_approximate=gps_approx,
+        geometry_geojson=point_geojson(lat, lng) if lat is not None and lng is not None else None,
+        geom=make_postgis_point_expr(db, lat, lng) if lat is not None and lng is not None else None,
         repair_status=payload.repair_status,
         notes=payload.notes,
     )

@@ -14,6 +14,12 @@ import type {
   EstimateCalculateRequest,
   EstimateCalculateResponse,
   GenericListResponse,
+  GeoHeatmapResponse,
+  GeoInspectionHistoryResponse,
+  GeoPotholeListResponse,
+  GeoRoadListResponse,
+  GeoStatisticsResponse,
+  GeospatialFilterParams,
   HealthResponse,
   IDResponse,
   ImageDetectionRequest,
@@ -60,6 +66,17 @@ export const queryKeys = {
   reports: (page = 1, pageSize = 50) => ["reports", page, pageSize] as const,
   knowledgeDocuments: (page = 1, pageSize = 50) =>
     ["knowledge", "documents", page, pageSize] as const,
+  geoPotholes: (params?: GeospatialFilterParams) =>
+    ["geospatial", "potholes", params ?? {}] as const,
+  geoNearby: (params?: { lat: number; lng: number; radius_m?: number; severity?: string; project_id?: string }) =>
+    ["geospatial", "nearby", params ?? {}] as const,
+  geoRoads: (projectId?: string) => ["geospatial", "roads", projectId ?? "all"] as const,
+  geoHeatmap: (params?: GeospatialFilterParams) =>
+    ["geospatial", "heatmap", params ?? {}] as const,
+  geoStatistics: (params?: Omit<GeospatialFilterParams, "page" | "page_size" | "bbox" | "severity" | "repair_status">) =>
+    ["geospatial", "statistics", params ?? {}] as const,
+  geoHistory: (params?: { lat: number; lng: number; radius_m?: number }) =>
+    ["geospatial", "history", params ?? {}] as const,
 };
 
 export async function fetchHealth(): Promise<HealthResponse> {
@@ -501,6 +518,12 @@ export function useAnalyzePotholeMutation() {
       referencePx?: number;
       potholeLengthPx?: number;
       potholeWidthPx?: number;
+      latitude?: number;
+      longitude?: number;
+      gpsSource?: string;
+      gpsAccuracyM?: number;
+      projectId?: string;
+      roadId?: string;
       onProgress?: (percent: number) => void;
     }
   >({
@@ -526,12 +549,28 @@ export function useAnalyzePotholeMutation() {
       referencePx,
       potholeLengthPx,
       potholeWidthPx,
+      latitude,
+      longitude,
+      gpsSource,
+      gpsAccuracyM,
+      projectId,
+      roadId,
       onProgress,
     }) => {
       const formData = new FormData();
       formData.append("file", file);
       if (roadName?.trim()) formData.append("road_name", roadName.trim());
       if (title?.trim()) formData.append("title", title.trim());
+      if (projectId?.trim()) formData.append("project_id", projectId.trim());
+      if (roadId?.trim()) formData.append("road_id", roadId.trim());
+      if (typeof latitude === "number" && typeof longitude === "number") {
+        formData.append("latitude", String(latitude));
+        formData.append("longitude", String(longitude));
+        if (gpsSource?.trim()) formData.append("gps_source", gpsSource.trim());
+        if (typeof gpsAccuracyM === "number") {
+          formData.append("gps_accuracy_m", String(gpsAccuracyM));
+        }
+      }
       if (materialCode?.trim()) formData.append("material_code", materialCode.trim());
       if (visionModel?.trim() && visionModel !== "auto") {
         formData.append("vision_model", visionModel.trim());
@@ -585,6 +624,7 @@ export function useAnalyzePotholeMutation() {
       queryClient.invalidateQueries({ queryKey: ["potholes"] });
       queryClient.invalidateQueries({ queryKey: ["measurements"] });
       queryClient.invalidateQueries({ queryKey: ["reports"] });
+      queryClient.invalidateQueries({ queryKey: ["geospatial"] });
     },
   });
 }
@@ -722,5 +762,113 @@ export function useDeleteKnowledgeDocumentMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["knowledge", "documents"] });
     },
+  });
+}
+
+export function useGeospatialPotholesQuery(
+  params?: GeospatialFilterParams,
+  options?: Omit<UseQueryOptions<GeoPotholeListResponse, ApiError>, "queryKey" | "queryFn">
+) {
+  return useQuery<GeoPotholeListResponse, ApiError>({
+    queryKey: queryKeys.geoPotholes(params),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GeoPotholeListResponse>(
+        "/geospatial/potholes",
+        { params }
+      );
+      return data;
+    },
+    retry: 1,
+    ...options,
+  });
+}
+
+export function useNearbyPotholesQuery(
+  params: {
+    lat: number;
+    lng: number;
+    radius_m?: number;
+    severity?: string;
+    project_id?: string;
+  } | null
+) {
+  return useQuery<GeoPotholeListResponse, ApiError>({
+    queryKey: queryKeys.geoNearby(params ?? undefined),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GeoPotholeListResponse>(
+        "/geospatial/nearby",
+        { params }
+      );
+      return data;
+    },
+    enabled: Boolean(params && Number.isFinite(params.lat) && Number.isFinite(params.lng)),
+    retry: 1,
+  });
+}
+
+export function useGeospatialRoadsQuery(projectId?: string) {
+  return useQuery<GeoRoadListResponse, ApiError>({
+    queryKey: queryKeys.geoRoads(projectId),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GeoRoadListResponse>("/geospatial/roads", {
+        params: projectId ? { project_id: projectId, page_size: 100 } : { page_size: 100 },
+      });
+      return data;
+    },
+    retry: 1,
+  });
+}
+
+export function useGeospatialHeatmapQuery(
+  params?: GeospatialFilterParams,
+  enabled = true
+) {
+  return useQuery<GeoHeatmapResponse, ApiError>({
+    queryKey: queryKeys.geoHeatmap(params),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GeoHeatmapResponse>(
+        "/geospatial/heatmap",
+        { params }
+      );
+      return data;
+    },
+    enabled,
+    retry: 1,
+  });
+}
+
+export function useGeospatialStatisticsQuery(params?: {
+  project_id?: string;
+  road_id?: string;
+  date_from?: string;
+  date_to?: string;
+}) {
+  return useQuery<GeoStatisticsResponse, ApiError>({
+    queryKey: queryKeys.geoStatistics(params),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GeoStatisticsResponse>(
+        "/geospatial/statistics",
+        { params }
+      );
+      return data;
+    },
+    retry: 1,
+  });
+}
+
+export function useGeoInspectionHistoryQuery(
+  params: { lat: number; lng: number; radius_m?: number } | null
+) {
+  return useQuery<GeoInspectionHistoryResponse, ApiError>({
+    queryKey: queryKeys.geoHistory(params ?? undefined),
+    queryFn: async () => {
+      const { data } = await apiClient.get<GeoInspectionHistoryResponse>(
+        "/geospatial/inspection-history",
+        { params }
+      );
+      return data;
+    },
+    enabled: Boolean(params && Number.isFinite(params.lat) && Number.isFinite(params.lng)),
+    retry: 1,
   });
 }

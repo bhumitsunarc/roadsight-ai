@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     ai,
     chat,
     estimates,
+    geospatial,
     health,
     inspections,
     knowledge_documents,
@@ -34,3 +35,4 @@ api_v1_router.include_router(measurements.router)
 api_v1_router.include_router(reports.router)
 api_v1_router.include_router(knowledge_documents.router)
 api_v1_router.include_router(materials.router)
+api_v1_router.include_router(geospatial.router)

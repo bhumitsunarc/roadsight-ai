@@ -15,6 +15,7 @@ import {
   Eye,
   FileImage,
   FileText,
+  MapPin,
   Package,
   RefreshCw,
   Ruler,
@@ -135,10 +136,25 @@ export function InspectionsWorkspace() {
   const [manualLengthM, setManualLengthM] = React.useState("");
   const [manualWidthM, setManualWidthM] = React.useState("");
   const [manualDepthM, setManualDepthM] = React.useState("");
+  const [gpsLatInput, setGpsLatInput] = React.useState("");
+  const [gpsLngInput, setGpsLngInput] = React.useState("");
+  const [gpsSourceInput, setGpsSourceInput] = React.useState<"manual" | "device_gps">(
+    "manual"
+  );
+  const [gpsAccuracyM, setGpsAccuracyM] = React.useState<number | null>(null);
+  const [isLocatingGps, setIsLocatingGps] = React.useState(false);
   const [analysisResult, setAnalysisResult] =
     React.useState<PotholeImageAnalysisResponse | null>(null);
   const [yoloResult, setYoloResult] =
     React.useState<ImageDetectionResponse | null>(null);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const paramId = new URLSearchParams(window.location.search).get("inspectionId");
+    if (paramId) {
+      setSelectedInspectionId(paramId);
+    }
+  }, []);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -224,6 +240,33 @@ export function InspectionsWorkspace() {
     handleFileSelection(e.dataTransfer.files?.[0]);
   };
 
+  const handleCaptureDeviceGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Browser geolocation is not supported on this device.");
+      return;
+    }
+    setIsLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsLatInput(pos.coords.latitude.toFixed(6));
+        setGpsLngInput(pos.coords.longitude.toFixed(6));
+        setGpsSourceInput("device_gps");
+        setGpsAccuracyM(
+          Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy * 10) / 10 : null
+        );
+        setIsLocatingGps(false);
+        toast.success("Device GPS coordinates captured");
+      },
+      (err) => {
+        setIsLocatingGps(false);
+        toast.error("Unable to read device GPS", {
+          description: err.message || "Permission denied or location unavailable.",
+        });
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
   const handleAnalyzeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFile) {
@@ -234,6 +277,30 @@ export function InspectionsWorkspace() {
     if (msg) {
       setFileError(msg);
       return;
+    }
+
+    const hasLat = gpsLatInput.trim().length > 0;
+    const hasLng = gpsLngInput.trim().length > 0;
+    let parsedLat: number | undefined;
+    let parsedLng: number | undefined;
+    if (hasLat !== hasLng) {
+      setFileError("Enter both latitude and longitude, or leave both blank.");
+      return;
+    }
+    if (hasLat && hasLng) {
+      parsedLat = Number(gpsLatInput.trim());
+      parsedLng = Number(gpsLngInput.trim());
+      if (
+        !Number.isFinite(parsedLat) ||
+        parsedLat < -90 ||
+        parsedLat > 90 ||
+        !Number.isFinite(parsedLng) ||
+        parsedLng < -180 ||
+        parsedLng > 180
+      ) {
+        setFileError("Latitude must be in [-90, 90] and longitude in [-180, 180].");
+        return;
+      }
     }
 
     setFileError(null);
@@ -253,6 +320,10 @@ export function InspectionsWorkspace() {
         manualLengthM: manualLengthM.trim() ? Number(manualLengthM) : undefined,
         manualWidthM: manualWidthM.trim() ? Number(manualWidthM) : undefined,
         manualDepthM: manualDepthM.trim() ? Number(manualDepthM) : undefined,
+        latitude: parsedLat,
+        longitude: parsedLng,
+        gpsSource: parsedLat !== undefined ? gpsSourceInput : undefined,
+        gpsAccuracyM: parsedLat !== undefined ? gpsAccuracyM ?? undefined : undefined,
       });
 
       setYoloResult(null);
@@ -574,6 +645,55 @@ export function InspectionsWorkspace() {
                       <span>Base layer / crushed aggregate course exposed or damaged</span>
                     </label>
 
+                    <div className="space-y-1.5 border-t border-border pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          GPS Coordinates (EXIF auto-read if blank)
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleCaptureDeviceGps}
+                          disabled={isLocatingGps}
+                          className="h-7 px-2 text-[11px]"
+                        >
+                          <MapPin className="size-3" aria-hidden="true" />
+                          <span>{isLocatingGps ? "Locating..." : "Use Device GPS"}</span>
+                        </Button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input
+                          type="number"
+                          step="0.000001"
+                          min="-90"
+                          max="90"
+                          placeholder="Latitude (e.g. 37.7749)"
+                          value={gpsLatInput}
+                          onChange={(e) => {
+                            setGpsLatInput(e.target.value);
+                            setGpsSourceInput("manual");
+                            setGpsAccuracyM(null);
+                          }}
+                          className="h-8 text-xs font-mono"
+                        />
+                        <Input
+                          type="number"
+                          step="0.000001"
+                          min="-180"
+                          max="180"
+                          placeholder="Longitude (e.g. -122.4194)"
+                          value={gpsLngInput}
+                          onChange={(e) => {
+                            setGpsLngInput(e.target.value);
+                            setGpsSourceInput("manual");
+                            setGpsAccuracyM(null);
+                          }}
+                          className="h-8 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+
                     <div className="space-y-1.5">
                       <span className="block text-[11px] font-medium text-muted-foreground">
                         Measured Dimensions on-site in meters (leave blank for approximate AI visual estimate)
@@ -796,6 +916,16 @@ export function InspectionsWorkspace() {
                           {analysisResult.total_potholes} potholes analyzed
                         </Badge>
                       )}
+                      {analysisResult.gps_latitude != null &&
+                        analysisResult.gps_longitude != null && (
+                          <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
+                            GPS: {analysisResult.gps_latitude.toFixed(5)},{" "}
+                            {analysisResult.gps_longitude.toFixed(5)} ·{" "}
+                            {analysisResult.gps_is_approximate
+                              ? "Approx."
+                              : analysisResult.gps_source}
+                          </Badge>
+                        )}
                     </div>
                     <p className="text-sm leading-relaxed text-foreground">
                       {analysisResult.condition_summary}

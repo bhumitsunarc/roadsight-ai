@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_session
+from app.core.auth import AuthenticatedActor, get_current_actor
 from app.core.exceptions import BadRequestError
 from app.models.project import Project
 from app.schemas.common import IDResponse, ListResponse, orm_to_dict
@@ -65,6 +66,7 @@ def list_projects(
 def create_project(
     payload: ProjectCreateRequest = Body(default_factory=ProjectCreateRequest),
     db: Session = Depends(get_db_session),
+    actor: AuthenticatedActor = Depends(get_current_actor),
 ) -> IDResponse:
     """Create a new project record."""
     if payload.code:
@@ -73,7 +75,7 @@ def create_project(
             raise BadRequestError(f"Project with code '{payload.code}' already exists.")
 
     project = Project(
-        owner_id=payload.owner_id,
+        owner_id=payload.owner_id or actor.user_id,
         name=payload.name,
         code=payload.code,
         region=payload.region,

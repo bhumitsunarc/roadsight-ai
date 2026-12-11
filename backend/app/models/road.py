@@ -5,11 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Float, ForeignKey, Integer, String
+from sqlalchemy import CheckConstraint, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from app.db.types import GUID, JSONDict
+from app.db.types import GUID, JSONDict, SpatialGeometry
 
 if TYPE_CHECKING:
     from app.models.inspection import Inspection
@@ -21,6 +21,24 @@ class Road(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Monitored road corridor or segment."""
 
     __tablename__ = "roads"
+    __table_args__ = (
+        CheckConstraint(
+            "start_lat IS NULL OR (start_lat >= -90.0 AND start_lat <= 90.0)",
+            name="start_lat_range",
+        ),
+        CheckConstraint(
+            "start_lng IS NULL OR (start_lng >= -180.0 AND start_lng <= 180.0)",
+            name="start_lng_range",
+        ),
+        CheckConstraint(
+            "end_lat IS NULL OR (end_lat >= -90.0 AND end_lat <= 90.0)",
+            name="end_lat_range",
+        ),
+        CheckConstraint(
+            "end_lng IS NULL OR (end_lng >= -180.0 AND end_lng <= 180.0)",
+            name="end_lng_range",
+        ),
+    )
 
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         GUID(),
@@ -38,6 +56,9 @@ class Road(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     end_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     end_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
     route_geojson: Mapped[dict[str, Any] | None] = mapped_column(JSONDict(), nullable=True)
+    route_geom: Mapped[Any | None] = mapped_column(
+        SpatialGeometry(geometry_type="LINESTRING", srid=4326), nullable=True
+    )
 
     project: Mapped[Project | None] = relationship(back_populates="roads")
     inspections: Mapped[list[Inspection]] = relationship(back_populates="road")

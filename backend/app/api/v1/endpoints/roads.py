@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Query
 from pydantic import BaseModel, Field
@@ -10,10 +11,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db_session
-from app.core.exceptions import NotFoundError
+from app.core.auth import AuthenticatedActor, assert_project_access, get_current_actor
+from app.core.exceptions import BadRequestError, NotFoundError
 from app.models.project import Project
 from app.models.road import Road
 from app.schemas.common import IDResponse, ListResponse, orm_to_dict
+from app.services.geospatial import sync_road_geometry, validate_coordinates
 
 router = APIRouter(prefix="/roads", tags=["Roads"])
 
@@ -31,6 +34,7 @@ class RoadCreateRequest(BaseModel):
     start_lng: float | None = Field(default=None, ge=-180.0, le=180.0)
     end_lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     end_lng: float | None = Field(default=None, ge=-180.0, le=180.0)
+    route_geojson: dict[str, Any] | None = None
 
 
 @router.get(
@@ -69,10 +73,23 @@ def list_roads(
 def create_road(
     payload: RoadCreateRequest = Body(default_factory=RoadCreateRequest),
     db: Session = Depends(get_db_session),
+    actor: AuthenticatedActor = Depends(get_current_actor),
 ) -> IDResponse:
     """Create a new road record."""
-    if payload.project_id is not None and db.get(Project, payload.project_id) is None:
-        raise NotFoundError(f"Project {payload.project_id} was not found.")
+    if payload.project_id is not None:
+        if db.get(Project, payload.project_id) is None:
+            raise NotFoundError(f"Project {payload.project_id} was not found.")
+        assert_project_access(db, actor, payload.project_id)
+
+    s_lat, s_lng, _ = validate_coordinates(payload.start_lat, payload.start_lng)
+    e_lat, e_lng, _ = validate_coordinates(payload.end_lat, payload.end_lng)
+    if payload.route_geojson is not None and (
+        not isinstance(payload.route_geojson, dict)
+        or payload.route_geojson.get("type") != "LineString"
+        or not isinstance(payload.route_geojson.get("coordinates"), list)
+        or len(payload.route_geojson["coordinates"]) < 2
+    ):
+        raise BadRequestError("route_geojson must be a GeoJSON LineString with >= 2 points.")
 
     road = Road(
         project_id=payload.project_id,
@@ -81,11 +98,13 @@ def create_road(
         surface_type=payload.surface_type,
         length_km=payload.length_km,
         lanes=payload.lanes,
-        start_lat=payload.start_lat,
-        start_lng=payload.start_lng,
-        end_lat=payload.end_lat,
-        end_lng=payload.end_lng,
+        start_lat=s_lat,
+        start_lng=s_lng,
+        end_lat=e_lat,
+        end_lng=e_lng,
+        route_geojson=payload.route_geojson,
     )
+    sync_road_geometry(db, road)
     db.add(road)
     db.commit()
     db.refresh(road)

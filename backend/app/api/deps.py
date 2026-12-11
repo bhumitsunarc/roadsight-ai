@@ -16,6 +16,7 @@ from app.services.agents import AgentOrchestrator
 from app.services.ai import GeminiService, VisionAnalysisService
 from app.services.cv import YOLOPotholeService
 from app.services.estimation import MaterialEstimationEngine
+from app.services.geospatial import GeospatialService
 from app.services.rag import GeminiEmbeddingProvider, RAGPipeline
 from app.storage import StorageBackend, get_storage_backend
 
@@ -144,3 +145,8 @@ def get_agent_orchestrator(
         estimation_engine=estimation_engine,
         rag_pipeline=rag_pipeline,
     )
+
+
+def get_geospatial_service() -> GeospatialService:
+    """Return stateless GeospatialService for PostGIS spatial queries and analytics."""
+    return GeospatialService()

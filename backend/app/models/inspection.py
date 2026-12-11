@@ -10,7 +10,7 @@ from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Index, Stri
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
-from app.db.types import GUID, JSONDict
+from app.db.types import GUID, JSONDict, SpatialGeometry
 
 if TYPE_CHECKING:
     from app.models.estimate import Estimate
@@ -36,6 +36,10 @@ class Inspection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             "longitude IS NULL OR (longitude >= -180.0 AND longitude <= 180.0)",
             name="longitude_range",
+        ),
+        CheckConstraint(
+            "gps_accuracy_m IS NULL OR gps_accuracy_m >= 0.0",
+            name="gps_accuracy_non_negative",
         ),
     )
 
@@ -67,7 +71,12 @@ class Inspection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gps_source: Mapped[str] = mapped_column(String(32), default="none", nullable=False)
+    gps_accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
     geometry_geojson: Mapped[dict[str, Any] | None] = mapped_column(JSONDict(), nullable=True)
+    geom: Mapped[Any | None] = mapped_column(
+        SpatialGeometry(geometry_type="POINT", srid=4326), nullable=True
+    )
     weather_conditions: Mapped[str | None] = mapped_column(String(100), nullable=True)
     captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(

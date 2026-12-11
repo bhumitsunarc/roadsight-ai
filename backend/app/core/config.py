@@ -76,6 +76,13 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     LOG_FORMAT: Literal["json", "text"] = "json"
 
+    # Clerk Authentication & JWT Verification
+    CLERK_PUBLISHABLE_KEY: str = ""
+    CLERK_SECRET_KEY: str = ""
+    CLERK_JWT_ISSUER: str = ""
+    CLERK_JWKS_URL: str = ""
+    CLERK_AUTH_REQUIRED: bool = False
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def _parse_cors_origins(cls, value: Any) -> list[str]:

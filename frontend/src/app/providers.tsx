@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { ClerkProvider, useUser } from "@clerk/nextjs";
+import { ClerkProvider, useAuth, useUser } from "@clerk/nextjs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { Provider as ReduxProvider } from "react-redux";
 import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { setAuthTokenGetter } from "@/lib/api/client";
 import {
   AppAuthContext,
   isClerkConfigured,
@@ -61,6 +62,12 @@ function ThemeSync() {
 
 function ClerkAuthBridge({ children }: { children: React.ReactNode }) {
   const { isLoaded, isSignedIn, user } = useUser();
+  const { getToken } = useAuth();
+
+  React.useEffect(() => {
+    setAuthTokenGetter(isSignedIn ? () => getToken() : null);
+    return () => setAuthTokenGetter(null);
+  }, [isSignedIn, getToken]);
 
   const authValue = React.useMemo<AppAuthState>(() => {
     const primaryEmail =

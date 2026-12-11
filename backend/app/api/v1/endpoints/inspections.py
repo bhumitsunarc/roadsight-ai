@@ -23,6 +23,7 @@ from app.api.deps import (
     get_yolo_service,
 )
 from app.api.v1.endpoints.materials import load_db_material_specs
+from app.core.auth import AuthenticatedActor, assert_project_access, get_current_actor
 from app.core.config import Settings
 from app.core.constants import (
     ALLOWED_IMAGE_EXTENSIONS,
@@ -85,6 +86,14 @@ from app.services.estimation.recommender import (
     WeatherCondition,
 )
 from app.services.estimation.workflow import evaluate_measurement_and_materials
+from app.services.geospatial import (
+    derive_pothole_gps,
+    extract_gps_from_image_bytes,
+    make_postgis_point_expr,
+    point_geojson,
+    resolve_inspection_gps,
+    validate_coordinates,
+)
 from app.services.rag import RAGPipeline
 from app.services.rag.knowledge_retrieval import retrieve_relevant_knowledge
 from app.storage import StorageBackend
@@ -185,6 +194,8 @@ def _build_inspection_detail(
             duration_seconds=img.duration_seconds,
             latitude=img.latitude,
             longitude=img.longitude,
+            gps_source=img.gps_source,
+            gps_accuracy_m=img.gps_accuracy_m,
             captured_at=img.captured_at,
             calibration_status=img.calibration_status,
             annotated_image_url=(
@@ -216,6 +227,8 @@ def _build_inspection_detail(
         capture_source=inspection.capture_source,
         latitude=inspection.latitude,
         longitude=inspection.longitude,
+        gps_source=inspection.gps_source,
+        gps_accuracy_m=inspection.gps_accuracy_m,
         geometry_geojson=inspection.geometry_geojson,
         weather_conditions=inspection.weather_conditions,
         captured_at=inspection.captured_at,
@@ -301,6 +314,8 @@ def list_inspections(
             captured_at=row.captured_at,
             latitude=row.latitude,
             longitude=row.longitude,
+            gps_source=row.gps_source,
+            gps_accuracy_m=row.gps_accuracy_m,
             image_count=image_counts.get(row.id, 0),
             pothole_count=pothole_counts.get(row.id, 0),
             created_at=row.created_at,
@@ -329,30 +344,45 @@ def create_inspection(
     payload: InspectionCreateRequest,
     db: Session = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage),
+    actor: AuthenticatedActor = Depends(get_current_actor),
 ) -> InspectionDetailResponse:
     """Create a road inspection record after verifying optional project/road foreign keys."""
-    if payload.project_id is not None and db.get(Project, payload.project_id) is None:
-        raise NotFoundError(
-            f"Project '{payload.project_id}' was not found.",
-            details={"project_id": str(payload.project_id)},
-        )
+    if payload.project_id is not None:
+        if db.get(Project, payload.project_id) is None:
+            raise NotFoundError(
+                f"Project '{payload.project_id}' was not found.",
+                details={"project_id": str(payload.project_id)},
+            )
+        assert_project_access(db, actor, payload.project_id)
     if payload.road_id is not None and db.get(Road, payload.road_id) is None:
         raise NotFoundError(
             f"Road '{payload.road_id}' was not found.",
             details={"road_id": str(payload.road_id)},
         )
 
+    lat, lng, gps_src, gps_acc = resolve_inspection_gps(
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        gps_source=payload.gps_source,
+        gps_accuracy_m=payload.gps_accuracy_m,
+    )
+
     inspection = Inspection(
         project_id=payload.project_id,
         road_id=payload.road_id,
+        created_by_id=actor.user_id,
         title=payload.title,
         description=payload.description,
         road_name_snapshot=payload.road_name_snapshot,
         inspector_name=payload.inspector_name,
         status="pending",
         capture_source=payload.capture_source,
-        latitude=payload.latitude,
-        longitude=payload.longitude,
+        latitude=lat,
+        longitude=lng,
+        gps_source=gps_src,
+        gps_accuracy_m=gps_acc,
+        geometry_geojson=point_geojson(lat, lng) if lat is not None and lng is not None else None,
+        geom=make_postgis_point_expr(db, lat, lng) if lat is not None and lng is not None else None,
         captured_at=payload.captured_at,
         weather_conditions=payload.weather_conditions,
         metadata_json=payload.metadata_json,
@@ -379,16 +409,28 @@ def create_inspection(
 def upload_inspection_media(
     file: UploadFile = File(...),
     inspection_id: uuid.UUID | None = Form(default=None),
+    project_id: uuid.UUID | None = Form(default=None),
+    road_id: uuid.UUID | None = Form(default=None),
     title: str | None = Form(default=None),
     road_name_snapshot: str | None = Form(default=None),
     latitude: float | None = Form(default=None, ge=-90.0, le=90.0),
     longitude: float | None = Form(default=None, ge=-180.0, le=180.0),
+    gps_source: str | None = Form(default=None),
+    gps_accuracy_m: float | None = Form(default=None, ge=0.0),
     capture_source: CaptureSource = Form(default="manual_upload"),
     db: Session = Depends(get_db_session),
     storage: StorageBackend = Depends(get_storage),
     settings: Settings = Depends(get_app_settings),
+    actor: AuthenticatedActor = Depends(get_current_actor),
 ) -> InspectionUploadResponse:
     """Validate, stream-read, store media to StorageBackend, and persist InspectionImage."""
+    validate_coordinates(latitude, longitude, gps_accuracy_m)
+    assert_project_access(db, actor, project_id)
+    if project_id is not None and db.get(Project, project_id) is None:
+        raise NotFoundError(f"Project '{project_id}' was not found.")
+    if road_id is not None and db.get(Road, road_id) is None:
+        raise NotFoundError(f"Road '{road_id}' was not found.")
+
     clean_filename, media_type, canonical_mime, canonical_ext = _validate_upload_metadata(
         file.filename,
         file.content_type,
@@ -444,6 +486,15 @@ def upload_inspection_media(
         storage_key,
         mime_type=canonical_mime,
     )
+    exif_meta = extract_gps_from_image_bytes(payload_bytes) if media_type == "image" else {}
+    resolved_lat, resolved_lng, resolved_gps_src, resolved_gps_acc = resolve_inspection_gps(
+        latitude=latitude,
+        longitude=longitude,
+        gps_source=gps_source
+        or ("video_telemetry" if media_type == "video" and latitude is not None else None),
+        gps_accuracy_m=gps_accuracy_m,
+        exif_metadata=exif_meta,
+    )
 
     try:
         if existing_inspection is None:
@@ -455,19 +506,46 @@ def upload_inspection_media(
                 cleaned_title = f"Inspection {cleaned_title}"
             inspection_row = Inspection(
                 id=target_inspection_id,
+                project_id=project_id,
+                road_id=road_id,
+                created_by_id=actor.user_id,
                 title=cleaned_title[:200],
                 road_name_snapshot=road_name_snapshot.strip()[:200]
                 if road_name_snapshot and road_name_snapshot.strip()
                 else None,
                 status="uploaded",
                 capture_source=capture_source,
-                latitude=latitude,
-                longitude=longitude,
+                latitude=resolved_lat,
+                longitude=resolved_lng,
+                gps_source=resolved_gps_src,
+                gps_accuracy_m=resolved_gps_acc,
+                geometry_geojson=(
+                    point_geojson(resolved_lat, resolved_lng)
+                    if resolved_lat is not None and resolved_lng is not None
+                    else None
+                ),
+                geom=(
+                    make_postgis_point_expr(db, resolved_lat, resolved_lng)
+                    if resolved_lat is not None and resolved_lng is not None
+                    else None
+                ),
             )
             db.add(inspection_row)
             db.flush()
-        elif existing_inspection.status == "pending":
-            existing_inspection.status = "uploaded"
+        else:
+            if existing_inspection.status == "pending":
+                existing_inspection.status = "uploaded"
+            if (
+                existing_inspection.latitude is None
+                and resolved_lat is not None
+                and resolved_lng is not None
+            ):
+                existing_inspection.latitude = resolved_lat
+                existing_inspection.longitude = resolved_lng
+                existing_inspection.gps_source = resolved_gps_src
+                existing_inspection.gps_accuracy_m = resolved_gps_acc
+                existing_inspection.geometry_geojson = point_geojson(resolved_lat, resolved_lng)
+                existing_inspection.geom = make_postgis_point_expr(db, resolved_lat, resolved_lng)
 
         image_row = InspectionImage(
             inspection_id=target_inspection_id,
@@ -478,8 +556,16 @@ def upload_inspection_media(
             sha256_checksum=stored_meta.sha256_checksum,
             storage_backend=stored_meta.backend,
             storage_key=stored_meta.storage_key,
-            latitude=latitude,
-            longitude=longitude,
+            latitude=resolved_lat,
+            longitude=resolved_lng,
+            gps_source=resolved_gps_src,
+            gps_accuracy_m=resolved_gps_acc,
+            geom=(
+                make_postgis_point_expr(db, resolved_lat, resolved_lng)
+                if resolved_lat is not None and resolved_lng is not None
+                else None
+            ),
+            exif_metadata=exif_meta or None,
             calibration_status="uncalibrated",
         )
         db.add(image_row)
@@ -509,6 +595,10 @@ def upload_inspection_media(
         storage_key=image_row.storage_key,
         status="uploaded",
         cv_pipeline_status="not_integrated",
+        latitude=image_row.latitude,
+        longitude=image_row.longitude,
+        gps_source=image_row.gps_source,
+        gps_accuracy_m=image_row.gps_accuracy_m,
     )
 
 
@@ -800,6 +890,21 @@ def detect_image_potholes(
             existing_verified.segmentation_polygon_json = det.to_segmentation_json()
             continue
 
+        p_lat, p_lng, p_gps_src, p_gps_acc, p_gps_approx = derive_pothole_gps(
+            pothole_lat=None,
+            pothole_lng=None,
+            pothole_source=None,
+            pothole_accuracy_m=None,
+            inspection_lat=image_row.latitude
+            if image_row.latitude is not None
+            else (image_row.inspection.latitude if image_row.inspection else None),
+            inspection_lng=image_row.longitude
+            if image_row.longitude is not None
+            else (image_row.inspection.longitude if image_row.inspection else None),
+            inspection_accuracy_m=image_row.gps_accuracy_m
+            if image_row.gps_accuracy_m is not None
+            else (image_row.inspection.gps_accuracy_m if image_row.inspection else None),
+        )
         pothole_row = Pothole(
             inspection_id=image_row.inspection_id,
             image_id=image_row.id,
@@ -811,8 +916,21 @@ def detect_image_potholes(
             detection_index=det.index,
             bbox_json=det.to_bbox_json(),
             segmentation_polygon_json=det.to_segmentation_json(),
-            latitude=image_row.latitude,
-            longitude=image_row.longitude,
+            latitude=p_lat,
+            longitude=p_lng,
+            gps_source=p_gps_src,
+            gps_accuracy_m=p_gps_acc,
+            gps_is_approximate=p_gps_approx,
+            geometry_geojson=(
+                point_geojson(p_lat, p_lng)
+                if p_lat is not None and p_lng is not None
+                else None
+            ),
+            geom=(
+                make_postgis_point_expr(db, p_lat, p_lng)
+                if p_lat is not None and p_lng is not None
+                else None
+            ),
             repair_status="open",
             notes=(
                 f"Detected by {run.model_name} (#{det.index}, "
@@ -869,6 +987,12 @@ def analyze_pothole_image(
     file: UploadFile = File(...),
     road_name: str | None = Form(default=None),
     title: str | None = Form(default=None),
+    project_id: uuid.UUID | None = Form(default=None),
+    road_id: uuid.UUID | None = Form(default=None),
+    latitude: float | None = Form(default=None),
+    longitude: float | None = Form(default=None),
+    gps_source: str | None = Form(default=None),
+    gps_accuracy_m: float | None = Form(default=None),
     material_code: str | None = Form(default=None),
     vision_model: str | None = Form(default=None),
     currency: str = Form(default="USD"),
@@ -897,8 +1021,16 @@ def analyze_pothole_image(
     rag_pipeline: RAGPipeline = Depends(get_rag_pipeline),
     estimation_engine: MaterialEstimationEngine = Depends(get_estimation_engine),
     yolo_service: YOLOPotholeService = Depends(get_yolo_service),
+    actor: AuthenticatedActor = Depends(get_current_actor),
 ) -> PotholeImageAnalysisResponse:
     """Run photo -> RAG + Gemini Vision -> deterministic kg calculation -> Pothole & Report."""
+    validate_coordinates(latitude, longitude, gps_accuracy_m)
+    assert_project_access(db, actor, project_id)
+    if project_id is not None and db.get(Project, project_id) is None:
+        raise NotFoundError(f"Project '{project_id}' was not found.")
+    if road_id is not None and db.get(Road, road_id) is None:
+        raise NotFoundError(f"Road '{road_id}' was not found.")
+
     (
         clean_filename,
         media_type,
@@ -1083,14 +1215,53 @@ def analyze_pothole_image(
             logger.debug("Optional Vision-AI bbox annotation skipped: %s", vis_exc)
 
     try:
+        exif_meta = (
+            yolo_run.exif_metadata
+            if yolo_run is not None and yolo_run.exif_metadata
+            else extract_gps_from_image_bytes(payload_bytes)
+        )
+        resolved_lat, resolved_lng, resolved_gps_src, resolved_gps_acc = resolve_inspection_gps(
+            latitude=latitude,
+            longitude=longitude,
+            gps_source=gps_source,
+            gps_accuracy_m=gps_accuracy_m,
+            exif_metadata=exif_meta,
+        )
+        p_lat, p_lng, p_gps_src, p_gps_acc, p_gps_approx = derive_pothole_gps(
+            pothole_lat=None,
+            pothole_lng=None,
+            pothole_source=None,
+            pothole_accuracy_m=None,
+            inspection_lat=resolved_lat,
+            inspection_lng=resolved_lng,
+            inspection_accuracy_m=resolved_gps_acc,
+        )
+
         clean_notes = notes.strip()[:2000] if notes and notes.strip() else None
         inspection_row = Inspection(
             id=inspection_id,
+            project_id=project_id,
+            road_id=road_id,
+            created_by_id=actor.user_id,
             title=clean_title,
             description=clean_notes or vision_result.condition_summary,
             road_name_snapshot=clean_road,
             status="completed",
             capture_source="manual_upload",
+            latitude=resolved_lat,
+            longitude=resolved_lng,
+            gps_source=resolved_gps_src,
+            gps_accuracy_m=resolved_gps_acc,
+            geometry_geojson=(
+                point_geojson(resolved_lat, resolved_lng)
+                if resolved_lat is not None and resolved_lng is not None
+                else None
+            ),
+            geom=(
+                make_postgis_point_expr(db, resolved_lat, resolved_lng)
+                if resolved_lat is not None and resolved_lng is not None
+                else None
+            ),
         )
         db.add(inspection_row)
         db.flush()
@@ -1130,6 +1301,15 @@ def analyze_pothole_image(
             storage_key=stored_meta.storage_key,
             width_px=yolo_run.image_width_px if yolo_run else None,
             height_px=yolo_run.image_height_px if yolo_run else None,
+            latitude=resolved_lat,
+            longitude=resolved_lng,
+            gps_source=resolved_gps_src,
+            gps_accuracy_m=resolved_gps_acc,
+            geom=(
+                make_postgis_point_expr(db, resolved_lat, resolved_lng)
+                if resolved_lat is not None and resolved_lng is not None
+                else None
+            ),
             calibration_status=img_cal_status,
             annotated_storage_key=annotated_key,
             detection_status=yolo_status,
@@ -1142,7 +1322,7 @@ def analyze_pothole_image(
                 else (1 if vision_fallback_bbox is not None else 0)
             ),
             last_detected_at=datetime.now(UTC) if (yolo_run or vision_fallback_bbox) else None,
-            exif_metadata=yolo_run.exif_metadata if yolo_run and yolo_run.exif_metadata else None,
+            exif_metadata=exif_meta or None,
         )
         db.add(image_row)
         db.flush()
@@ -1380,6 +1560,7 @@ def analyze_pothole_image(
                 row_p = Pothole(
                     inspection_id=inspection_id,
                     image_id=image_row.id,
+                    road_id=road_id,
                     label=p_label,
                     severity=p_severity,
                     confidence_score=p_conf,
@@ -1400,6 +1581,21 @@ def analyze_pothole_image(
                     ),
                     segmentation_polygon_json=(
                         det.to_segmentation_json() if det is not None else None
+                    ),
+                    latitude=p_lat,
+                    longitude=p_lng,
+                    gps_source=p_gps_src,
+                    gps_accuracy_m=p_gps_acc,
+                    gps_is_approximate=p_gps_approx,
+                    geometry_geojson=(
+                        point_geojson(p_lat, p_lng)
+                        if p_lat is not None and p_lng is not None
+                        else None
+                    ),
+                    geom=(
+                        make_postgis_point_expr(db, p_lat, p_lng)
+                        if p_lat is not None and p_lng is not None
+                        else None
                     ),
                     repair_status="open",
                     notes=p_notes,
@@ -1551,6 +1747,7 @@ def analyze_pothole_image(
 
             report_row = Report(
                 inspection_id=inspection_id,
+                project_id=project_id,
                 title=report_title,
                 report_type="pothole_repair_report",
                 status="final",
@@ -1589,6 +1786,11 @@ def analyze_pothole_image(
                     "total_mass_kg": total_mass_kg,
                     "total_cost_usd": total_cost,
                     "currency": normalized_currency,
+                    "gps_latitude": resolved_lat,
+                    "gps_longitude": resolved_lng,
+                    "gps_source": resolved_gps_src,
+                    "gps_accuracy_m": resolved_gps_acc,
+                    "gps_is_approximate": p_gps_approx if pothole_id is not None else False,
                 },
             )
             db.add(report_row)
@@ -1644,6 +1846,11 @@ def analyze_pothole_image(
         total_potholes=total_potholes_analyzed,
         estimated_pothole_count=estimated_pothole_count,
         pothole_breakdown=pothole_breakdown,
+        gps_latitude=resolved_lat,
+        gps_longitude=resolved_lng,
+        gps_source=resolved_gps_src,
+        gps_accuracy_m=resolved_gps_acc,
+        gps_is_approximate=p_gps_approx if pothole_id is not None else False,
     )
 
 

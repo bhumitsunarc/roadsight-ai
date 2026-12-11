@@ -54,9 +54,24 @@ def _ensure_sqlite_additive_columns(engine: Engine) -> None:
             ("inference_time_ms", "FLOAT"),
             ("detected_count", "INTEGER NOT NULL DEFAULT 0"),
             ("last_detected_at", "DATETIME"),
+            ("gps_source", "VARCHAR(32) NOT NULL DEFAULT 'none'"),
+            ("gps_accuracy_m", "FLOAT"),
+            ("geom", "TEXT"),
+        ],
+        "inspections": [
+            ("gps_source", "VARCHAR(32) NOT NULL DEFAULT 'none'"),
+            ("gps_accuracy_m", "FLOAT"),
+            ("geom", "TEXT"),
+        ],
+        "roads": [
+            ("route_geom", "TEXT"),
         ],
         "potholes": [
             ("detection_index", "INTEGER"),
+            ("gps_source", "VARCHAR(48) NOT NULL DEFAULT 'none'"),
+            ("gps_accuracy_m", "FLOAT"),
+            ("gps_is_approximate", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("geom", "TEXT"),
         ],
     }
 

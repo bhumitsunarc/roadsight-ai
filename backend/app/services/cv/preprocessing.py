@@ -22,8 +22,38 @@ class PreprocessedRoadImage:
     exif_metadata: dict[str, Any] = field(default_factory=dict)
 
 
+def _rational_to_float(val: Any) -> float | None:
+    """Convert PIL IFDRational or (numerator, denominator) tuple to float safely."""
+    try:
+        if hasattr(val, "numerator") and hasattr(val, "denominator"):
+            denom = float(getattr(val, "denominator", 1) or 1)
+            return float(val.numerator) / denom if denom != 0 else None
+        if isinstance(val, (tuple, list)) and len(val) == 2:
+            denom = float(val[1])
+            return float(val[0]) / denom if denom != 0 else None
+        return float(val)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def _dms_to_decimal(dms_values: Any, ref: Any) -> float | None:
+    """Convert EXIF GPS DMS (deg, min, sec) sequence + N/S/E/W ref to decimal degrees."""
+    if not isinstance(dms_values, (tuple, list)) or len(dms_values) != 3:
+        return None
+    deg = _rational_to_float(dms_values[0])
+    minutes = _rational_to_float(dms_values[1])
+    seconds = _rational_to_float(dms_values[2])
+    if deg is None or minutes is None or seconds is None:
+        return None
+    decimal = abs(deg) + abs(minutes) / 60.0 + abs(seconds) / 3600.0
+    ref_str = str(ref or "").strip().upper()
+    if ref_str in {"S", "W"}:
+        decimal = -decimal
+    return round(decimal, 7)
+
+
 def _extract_safe_exif(img: Any) -> dict[str, Any]:
-    """Extract JSON-safe basic camera/timestamp EXIF fields without binary blobs."""
+    """Extract JSON-safe camera, timestamp, and GPS EXIF fields without binary blobs."""
     from PIL import ExifTags
 
     safe: dict[str, Any] = {}
@@ -55,6 +85,45 @@ def _extract_safe_exif(img: Any) -> dict[str, Any]:
             safe[tag_name] = round(float(value.numerator) / float(denom), 4)
         else:
             safe[tag_name] = str(value)[:120]
+
+    # Parse EXIF GPS IFD (tag 0x8825 = 34853) when present
+    try:
+        gps_ifd = raw_exif.get_ifd(0x8825)
+    except Exception:
+        gps_ifd = None
+
+    if isinstance(gps_ifd, dict) and gps_ifd:
+        gps_named: dict[str, Any] = {
+            ExifTags.GPSTAGS.get(k, str(k)): v for k, v in gps_ifd.items()
+        }
+        lat = _dms_to_decimal(gps_named.get("GPSLatitude"), gps_named.get("GPSLatitudeRef"))
+        lng = _dms_to_decimal(gps_named.get("GPSLongitude"), gps_named.get("GPSLongitudeRef"))
+        if (
+            lat is not None
+            and lng is not None
+            and -90.0 <= lat <= 90.0
+            and -180.0 <= lng <= 180.0
+            and not (lat == 0.0 and lng == 0.0)
+        ):
+            safe["gps_latitude"] = lat
+            safe["gps_longitude"] = lng
+            if "GPSAltitude" in gps_named:
+                alt = _rational_to_float(gps_named["GPSAltitude"])
+                if alt is not None:
+                    alt_ref = gps_named.get("GPSAltitudeRef")
+                    if alt_ref in (1, b"\x01"):
+                        alt = -alt
+                    safe["gps_altitude_m"] = round(alt, 2)
+            # EXIF tag GPSHPositioningError (31) gives horizontal uncertainty in meters
+            acc_m = _rational_to_float(gps_named.get("GPSHPositioningError"))
+            if acc_m is None and "GPSDOP" in gps_named:
+                dop = _rational_to_float(gps_named["GPSDOP"])
+                if dop is not None and dop > 0:
+                    acc_m = round(dop * 5.0, 2)
+            if acc_m is not None and acc_m >= 0:
+                safe["gps_accuracy_m"] = round(acc_m, 2)
+            if "GPSDateStamp" in gps_named:
+                safe["gps_datestamp"] = str(gps_named["GPSDateStamp"])[:32]
     return safe
 
 

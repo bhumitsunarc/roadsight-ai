@@ -23,6 +23,7 @@ class ErrorCode(StrEnum):
 
     VALIDATION_ERROR = "VALIDATION_ERROR"
     BAD_REQUEST = "BAD_REQUEST"
+    UNAUTHORIZED = "UNAUTHORIZED"
     FORBIDDEN = "FORBIDDEN"
     NOT_FOUND = "NOT_FOUND"
     PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
@@ -36,6 +37,7 @@ class ErrorCode(StrEnum):
 
 HTTP_STATUS_TO_ERROR_CODE: dict[int, ErrorCode] = {
     400: ErrorCode.BAD_REQUEST,
+    401: ErrorCode.UNAUTHORIZED,
     403: ErrorCode.FORBIDDEN,
     404: ErrorCode.NOT_FOUND,
     413: ErrorCode.PAYLOAD_TOO_LARGE,
@@ -76,6 +78,36 @@ class BadRequestError(AppException):
             message,
             code=ErrorCode.BAD_REQUEST,
             status_code=status.HTTP_400_BAD_REQUEST,
+            details=details,
+        )
+
+
+class UnauthorizedError(AppException):
+    def __init__(
+        self,
+        message: str = "Authentication is required.",
+        *,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            message,
+            code=ErrorCode.UNAUTHORIZED,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            details=details,
+        )
+
+
+class ForbiddenError(AppException):
+    def __init__(
+        self,
+        message: str = "You do not have permission to access this resource.",
+        *,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            message,
+            code=ErrorCode.FORBIDDEN,
+            status_code=status.HTTP_403_FORBIDDEN,
             details=details,
         )
 

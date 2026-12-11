@@ -26,6 +26,7 @@ import {
   YAxis,
 } from "recharts";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { GeospatialDashboardSection } from "@/components/features/dashboard/GeospatialDashboardSection";
 import { StatCard } from "@/components/shared/StatCard";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -435,6 +436,9 @@ export function DashboardWorkspace() {
           </CardContent>
         </Card>
       </section>
+
+      {/* Geospatial PostGIS Map & Spatial Analytics */}
+      <GeospatialDashboardSection />
 
       {/* Recent Potholes Table */}
       <section aria-label="Recent Logged Potholes">
