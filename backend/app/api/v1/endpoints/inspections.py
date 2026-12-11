@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, File, Form, Query, Response, UploadFile, status
 from sqlalchemy import func, or_, select
@@ -63,6 +63,7 @@ from app.schemas.inspection import (
     InspectionSummary,
     InspectionUploadResponse,
     MediaType,
+    PotholeAnalysisBreakdownItem,
     PotholeImageAnalysisResponse,
     PotholeSummary,
 )
@@ -73,6 +74,8 @@ from app.services.cv import (
     YOLOPipelineRunResult,
     YOLOPotholeService,
 )
+from app.services.cv.preprocessing import preprocess_road_image
+from app.services.cv.renderer import DetectedVisualInstance, render_annotated_image
 from app.services.estimation import MaterialEstimationEngine
 from app.services.estimation.recommender import (
     RepairUrgency,
@@ -936,22 +939,32 @@ def analyze_pothole_image(
     prompt = (
         "You are an experienced civil pavement inspection assistant "
         "analyzing a road photograph.\n"
-        "Carefully inspect the photograph:\n"
-        "1. Determine whether an actual road pothole or pavement cavity "
-        "is visible (`pothole_detected`).\n"
-        "2. Classify `damage_type` (pothole, alligator_cracking, edge_break, "
-        "surface_spalling, or no_pothole_detected) and `severity` "
-        "(low, medium, high, critical).\n"
-        "3. Provide a realistic visual estimate of `estimated_length_m`, "
-        "`estimated_width_m`, and average `estimated_depth_m` in meters using "
-        "visual cues (aggregate, curb height, lane markings, tire scale).\n"
-        "4. Choose `shape_mode` (`elliptical` for rounded potholes, "
-        "`rectangular` for milled/square breaks).\n"
-        f"5. Choose `recommended_material_code` strictly from:\n{material_catalog_text}\n"
+        "Carefully inspect ONLY the road pavement surface (ignore trees, sky, vehicles):\n"
+        "1. Determine whether repairable pavement damage is visible (`pothole_detected` = true "
+        "for potholes, large/deep cracks, alligator cracking, buckled/uplifted pavement slabs, "
+        "road collapses, washouts, or edge breaks).\n"
+        "2. Classify `damage_type` accurately (`pothole`, `alligator_cracking`, "
+        "`longitudinal_crack`, `transverse_crack`, `pavement_heave`, `road_collapse`, "
+        "`edge_break`, `surface_spalling`, or `no_pothole_detected`) and `severity` "
+        "(`low`, `medium`, `high`, `critical`), plus `estimated_pothole_count` (total "
+        "number of visible potholes or separate defects on the road).\n"
+        "3. Provide normalized bounding coordinates `defect_x_min`, `defect_y_min`, "
+        "`defect_x_max`, `defect_y_max` (values 0.0 to 1.0) tightly enclosing the primary "
+        "foreground pavement defect area on the road.\n"
+        "4. Provide a realistic visual estimate of `estimated_length_m`, "
+        "`estimated_width_m`, and average repair depth `estimated_depth_m` in meters for "
+        "the primary foreground defect using visual cues (lane line width ~0.10-0.15m, "
+        "aggregate, curb, pavement slab).\n"
+        "5. Choose `shape_mode` (`bowl_paraboloid` for natural cavities, `elliptical`, or "
+        "`rectangular` for linear cracks/buckled slabs/milled cuts).\n"
+        "6. Also report `surface_condition_observed` (`dry`, `damp`, `wet`, `standing_water`), "
+        "`road_surface_observed` (`asphalt`, `concrete`, `composite`), and "
+        "`base_layer_damage_visible` (true if sub-base gravel/soil or slab uplift is visible).\n"
+        f"7. Choose `recommended_material_code` strictly from:\n{material_catalog_text}\n"
         f"{preferred_hint}\n"
         f"Context — Location: {road_name or 'Unspecified'}; "
         f"Notes: {notes or 'None'}.{rag_section}\n"
-        "6. Write a concise, plain-English `condition_summary`, "
+        "8. Write a concise, plain-English `condition_summary`, "
         "`material_rationale`, and 3-5 clear `recommended_repair_steps`."
     )
 
@@ -1000,6 +1013,9 @@ def analyze_pothole_image(
     yolo_error: str | None = None
     annotated_image_url: str | None = None
     yolo_detections: list[DetectedPotholeItem] = []
+    pothole_breakdown: list[PotholeAnalysisBreakdownItem] = []
+    total_potholes_analyzed = 0
+    estimated_pothole_count = vision_result.estimated_pothole_count
 
     if yolo_service.is_weights_available():
         try:
@@ -1008,6 +1024,63 @@ def analyze_pothole_image(
         except (CVWeightsMissingError, CVWeightsInvalidError, Exception) as exc:
             yolo_status = "failed"
             yolo_error = getattr(exc, "message", None) or str(exc)
+
+    vision_fallback_bbox: dict[str, Any] | None = None
+    vision_annotated_bytes: bytes | None = None
+    if (
+        vision_result.pothole_detected
+        and (yolo_run is None or len(yolo_run.detections) == 0)
+        and vision_result.defect_x_min is not None
+        and vision_result.defect_y_min is not None
+        and vision_result.defect_x_max is not None
+        and vision_result.defect_y_max is not None
+    ):
+        try:
+            prep_vis = preprocess_road_image(payload_bytes, apply_clahe=False)
+            x1_px = vision_result.defect_x_min * prep_vis.width_px
+            y1_px = vision_result.defect_y_min * prep_vis.height_px
+            x2_px = vision_result.defect_x_max * prep_vis.width_px
+            y2_px = vision_result.defect_y_max * prep_vis.height_px
+            vis_label = f"AI: {vision_result.damage_type}"
+            vision_annotated_bytes = render_annotated_image(
+                prep_vis.original_rgb,
+                [
+                    DetectedVisualInstance(
+                        index=1,
+                        label=vis_label,
+                        confidence=vision_result.confidence_score,
+                        severity=vision_result.severity,
+                        x_min=x1_px,
+                        y_min=y1_px,
+                        x_max=x2_px,
+                        y_max=y2_px,
+                        polygon_xy=None,
+                    )
+                ],
+            )
+            vision_fallback_bbox = {
+                "x": round(vision_result.defect_x_min, 5),
+                "y": round(vision_result.defect_y_min, 5),
+                "width": round(vision_result.defect_x_max - vision_result.defect_x_min, 5),
+                "height": round(vision_result.defect_y_max - vision_result.defect_y_min, 5),
+                "x_min": round(vision_result.defect_x_min, 5),
+                "y_min": round(vision_result.defect_y_min, 5),
+                "x_max": round(vision_result.defect_x_max, 5),
+                "y_max": round(vision_result.defect_y_max, 5),
+                "x_min_px": round(x1_px, 2),
+                "y_min_px": round(y1_px, 2),
+                "x_max_px": round(x2_px, 2),
+                "y_max_px": round(y2_px, 2),
+            }
+            if yolo_run is not None:
+                yolo_status = "vision_localized"
+                bundle_warnings.append(
+                    "YOLO segmentation weights are trained on circular potholes and returned "
+                    f"0 pavement matches; '{vision_result.damage_type}' was localized "
+                    "via Vision AI."
+                )
+        except Exception as vis_exc:
+            logger.debug("Optional Vision-AI bbox annotation skipped: %s", vis_exc)
 
     try:
         clean_notes = notes.strip()[:2000] if notes and notes.strip() else None
@@ -1039,9 +1112,12 @@ def analyze_pothole_image(
             "calibrated" if (has_manual_dims or has_ref_scale) else "uncalibrated"
         )
         annotated_key: str | None = None
-        if yolo_run is not None:
+        if yolo_run is not None and (yolo_run.detections or vision_annotated_bytes is None):
             annotated_key = f"inspections/{inspection_id}/annotated/{uuid.uuid4()}.png"
             storage.save_file(yolo_run.annotated_image_bytes, annotated_key, mime_type="image/png")
+        elif vision_annotated_bytes is not None:
+            annotated_key = f"inspections/{inspection_id}/annotated/{uuid.uuid4()}.png"
+            storage.save_file(vision_annotated_bytes, annotated_key, mime_type="image/png")
 
         image_row = InspectionImage(
             inspection_id=inspection_id,
@@ -1060,8 +1136,12 @@ def analyze_pothole_image(
             detection_error=yolo_error,
             cv_model_name=yolo_run.model_name if yolo_run else None,
             inference_time_ms=yolo_run.inference_time_ms if yolo_run else None,
-            detected_count=len(yolo_run.detections) if yolo_run else 0,
-            last_detected_at=datetime.now(UTC) if yolo_run else None,
+            detected_count=(
+                len(yolo_run.detections)
+                if yolo_run and yolo_run.detections
+                else (1 if vision_fallback_bbox is not None else 0)
+            ),
+            last_detected_at=datetime.now(UTC) if (yolo_run or vision_fallback_bbox) else None,
             exif_metadata=yolo_run.exif_metadata if yolo_run and yolo_run.exif_metadata else None,
         )
         db.add(image_row)
@@ -1146,196 +1226,316 @@ def analyze_pothole_image(
                 else None
             )
 
-            bundle = evaluate_measurement_and_materials(
-                length_m=resolved_len,
-                width_m=resolved_wid,
-                depth_m=resolved_dep,
-                shape_mode=resolved_shape,
-                measurement_source=meas_source,
-                verification_status=verif_status,
-                calibration_status=cal_status,
-                calibration_method=cal_method,
-                calibration_reference=cal_ref,
-                reference_object_label=reference_object_label,
-                is_manually_verified=is_verified,
-                measurement_confidence=raw_conf,
-                surface_condition=eff_surface_cond,
-                road_surface_type=eff_road_type,
-                traffic_level=traffic_level,
-                repair_urgency=repair_urgency,
-                base_layer_damaged=eff_base_damaged,
-                weather_condition=weather_condition,
-                preferred_material_code=preferred_code,
-                currency=normalized_currency,
-                db_specs=db_specs,
-                estimation_engine=estimation_engine,
+            def _to_material_item(line: Any) -> AnalyzedMaterialItem:
+                return AnalyzedMaterialItem(
+                    material_code=line.material_code,
+                    material_name=line.material_name,
+                    role=line.role,
+                    calculation_basis=line.calculation_basis,
+                    layer_thickness_m=line.layer_thickness_m,
+                    treated_area_m2=line.treated_area_m2,
+                    application_rate_kg_m2=line.application_rate_kg_m2,
+                    mass_kg=line.mass_kg,
+                    mass_tonnes=line.mass_tonnes,
+                    volume_m3=line.volume_m3,
+                    compacted_density_kg_m3=line.compacted_density_kg_m3,
+                    compaction_allowance_pct=line.compaction_allowance_pct,
+                    wastage_allowance_pct=line.wastage_allowance_pct,
+                    applicable_allowance_factor=line.applicable_allowance_factor,
+                    base_mass_kg=line.base_mass_kg,
+                    price_per_kg=line.price_per_kg,
+                    price_available=line.price_available,
+                    is_indicative_price=line.is_indicative_price,
+                    price_source=line.price_source,
+                    estimated_cost=line.estimated_cost,
+                    currency=line.currency,
+                    formula=line.formula,
+                    suitability_reason=line.suitability_reason,
+                )
+
+            yolo_instances = (
+                list(yolo_run.detections) if yolo_run is not None and yolo_run.detections else []
             )
+            defect_targets: list[Any] = yolo_instances if yolo_instances else [None]
+            anchor_area_px = (
+                max(1.0, yolo_instances[0].area_px) if yolo_instances else 1.0
+            )
+            aggregated_materials: dict[str, AnalyzedMaterialItem] = {}
+            total_volume_sum = 0.0
+            total_mass_kg = 0.0
+            total_cost = 0.0
+            primary_bundle: Any = None
+            primary_measurement_row: Measurement | None = None
 
-            plan = bundle.plan
-            recommended_method = plan.recommended_method
-            recommendation_reasons = plan.reasons
-            excluded_materials = plan.excluded_materials
-            bundle_assumptions = bundle.assumptions
-            bundle_warnings = bundle.warnings
-            measurement_confidence = bundle.measurement_confidence
-            total_mass_kg = plan.total_mass_kg
-            total_cost = plan.total_estimated_cost
+            for idx, det in enumerate(defect_targets):
+                if idx == 0 or det is None:
+                    d_len = resolved_len
+                    d_wid = resolved_wid
+                    d_dep = resolved_dep
+                    d_src = meas_source
+                    d_verif = verif_status
+                    d_cal = cal_status
+                    d_cal_method = cal_method
+                    d_cal_ref = cal_ref
+                    d_ref_label = reference_object_label
+                    d_verified = is_verified
+                    d_conf = raw_conf
+                    d_gsd = pixel_gsd_mm
+                else:
+                    area_ratio = max(0.06, min(2.25, det.area_px / anchor_area_px))
+                    lin_scale = math.sqrt(area_ratio)
+                    d_len = max(0.10, round(resolved_len * lin_scale, 3))
+                    d_wid = max(0.10, round(resolved_wid * lin_scale, 3))
+                    d_dep = max(0.02, round(resolved_dep * math.sqrt(lin_scale), 3))
+                    d_src = "ai_uncalibrated_rgb"
+                    d_verif = "estimated"
+                    d_cal = cal_status if has_ref_scale else "uncalibrated"
+                    d_cal_method = "relative_yolo_mask_area"
+                    d_cal_ref = "Scaled relative to primary pothole area (approximate)"
+                    d_ref_label = None
+                    d_verified = False
+                    d_conf = min(0.42, round(det.confidence * 0.5, 2))
+                    d_gsd = pixel_gsd_mm
 
-            for line in plan.materials:
-                material_items.append(
-                    AnalyzedMaterialItem(
-                        material_code=line.material_code,
-                        material_name=line.material_name,
-                        role=line.role,
-                        calculation_basis=line.calculation_basis,
-                        layer_thickness_m=line.layer_thickness_m,
-                        treated_area_m2=line.treated_area_m2,
-                        application_rate_kg_m2=line.application_rate_kg_m2,
-                        mass_kg=line.mass_kg,
-                        mass_tonnes=line.mass_tonnes,
-                        volume_m3=line.volume_m3,
-                        compacted_density_kg_m3=line.compacted_density_kg_m3,
-                        compaction_allowance_pct=line.compaction_allowance_pct,
-                        wastage_allowance_pct=line.wastage_allowance_pct,
-                        applicable_allowance_factor=line.applicable_allowance_factor,
-                        base_mass_kg=line.base_mass_kg,
-                        price_per_kg=line.price_per_kg,
-                        price_available=line.price_available,
-                        is_indicative_price=line.is_indicative_price,
-                        price_source=line.price_source,
-                        estimated_cost=line.estimated_cost,
-                        currency=line.currency,
-                        formula=line.formula,
-                        suitability_reason=line.suitability_reason,
+                bundle_i = evaluate_measurement_and_materials(
+                    length_m=d_len,
+                    width_m=d_wid,
+                    depth_m=d_dep,
+                    shape_mode=resolved_shape,
+                    measurement_source=d_src,
+                    verification_status=d_verif,
+                    calibration_status=d_cal,
+                    calibration_method=d_cal_method,
+                    calibration_reference=d_cal_ref,
+                    reference_object_label=d_ref_label,
+                    is_manually_verified=d_verified,
+                    measurement_confidence=d_conf,
+                    surface_condition=eff_surface_cond,
+                    road_surface_type=eff_road_type,
+                    traffic_level=traffic_level,
+                    repair_urgency=repair_urgency,
+                    base_layer_damaged=eff_base_damaged,
+                    weather_condition=weather_condition,
+                    preferred_material_code=preferred_code,
+                    currency=normalized_currency,
+                    db_specs=db_specs,
+                    estimation_engine=estimation_engine,
+                )
+                plan_i = bundle_i.plan
+                items_i = [_to_material_item(line) for line in plan_i.materials]
+
+                for mat_item in items_i:
+                    existing = aggregated_materials.get(mat_item.material_code)
+                    if existing is None:
+                        aggregated_materials[mat_item.material_code] = mat_item.model_copy()
+                    else:
+                        existing.mass_kg = round(existing.mass_kg + mat_item.mass_kg, 3)
+                        existing.mass_tonnes = round(existing.mass_kg / 1000.0, 5)
+                        existing.volume_m3 = round(existing.volume_m3 + mat_item.volume_m3, 6)
+                        if (
+                            existing.treated_area_m2 is not None
+                            and mat_item.treated_area_m2 is not None
+                        ):
+                            existing.treated_area_m2 = round(
+                                existing.treated_area_m2 + mat_item.treated_area_m2, 4
+                            )
+                        existing.base_mass_kg = round(
+                            existing.base_mass_kg + mat_item.base_mass_kg, 3
+                        )
+                        existing.estimated_cost = round(
+                            existing.estimated_cost + mat_item.estimated_cost, 2
+                        )
+
+                total_volume_sum += bundle_i.volume_m3
+                total_mass_kg += plan_i.total_mass_kg
+                total_cost += plan_i.total_estimated_cost
+
+                p_label = (
+                    det.label
+                    if det is not None and idx > 0
+                    else (vision_result.damage_type[:64] or "pothole")
+                )
+                p_severity = (
+                    det.severity
+                    if det is not None and idx > 0
+                    else vision_result.severity
+                )
+                p_conf = (
+                    det.confidence
+                    if det is not None and idx > 0
+                    else vision_result.confidence_score
+                )
+                p_notes = (
+                    vision_result.condition_summary
+                    if idx == 0
+                    else (
+                        f"Detected pothole #{det.index} ({round(det.confidence * 100)}% conf, "
+                        f"{det.image_coverage_pct:.1f}% frame area). "
+                        "Scaled relative to primary defect."
+                        if det is not None
+                        else vision_result.condition_summary
                     )
                 )
 
-            primary_det = yolo_run.detections[0] if yolo_run and yolo_run.detections else None
-            pothole_row = Pothole(
-                inspection_id=inspection_id,
-                image_id=image_row.id,
-                label=vision_result.damage_type[:64] or "pothole",
-                severity=vision_result.severity,
-                confidence_score=vision_result.confidence_score,
-                detection_source=(
-                    f"yolo:{yolo_run.model_name}"[:64]
-                    if primary_det is not None and yolo_run is not None
-                    else (model_used or "gemini_multimodal")
-                ),
-                detection_index=primary_det.index if primary_det is not None else None,
-                bbox_json=primary_det.to_bbox_json() if primary_det is not None else None,
-                segmentation_polygon_json=(
-                    primary_det.to_segmentation_json() if primary_det is not None else None
-                ),
-                repair_status="open",
-                notes=vision_result.condition_summary,
-            )
-            db.add(pothole_row)
-            db.flush()
-            pothole_id = pothole_row.id
-            if primary_det is not None:
-                yolo_detections.append(_serialize_detected_pothole(pothole_row, fallback_index=1))
+                row_p = Pothole(
+                    inspection_id=inspection_id,
+                    image_id=image_row.id,
+                    label=p_label,
+                    severity=p_severity,
+                    confidence_score=p_conf,
+                    detection_source=(
+                        f"yolo:{yolo_run.model_name}"[:64]
+                        if det is not None and yolo_run is not None
+                        else (model_used or "gemini_multimodal")
+                    ),
+                    detection_index=(
+                        det.index
+                        if det is not None
+                        else (1 if vision_fallback_bbox is not None else None)
+                    ),
+                    bbox_json=(
+                        det.to_bbox_json()
+                        if det is not None
+                        else (vision_fallback_bbox if idx == 0 else None)
+                    ),
+                    segmentation_polygon_json=(
+                        det.to_segmentation_json() if det is not None else None
+                    ),
+                    repair_status="open",
+                    notes=p_notes,
+                )
+                db.add(row_p)
+                db.flush()
 
-            if yolo_run is not None and len(yolo_run.detections) > 1:
-                for extra_det in yolo_run.detections[1:]:
-                    extra_row = Pothole(
-                        inspection_id=inspection_id,
-                        image_id=image_row.id,
-                        label=extra_det.label,
-                        severity=extra_det.severity,
-                        confidence_score=extra_det.confidence,
-                        detection_source=f"yolo:{yolo_run.model_name}"[:64],
-                        detection_index=extra_det.index,
-                        bbox_json=extra_det.to_bbox_json(),
-                        segmentation_polygon_json=extra_det.to_segmentation_json(),
-                        repair_status="open",
-                        notes=(
-                            f"Secondary YOLO detection (#{extra_det.index}, "
-                            f"{round(extra_det.confidence * 100)}% conf)."
-                        ),
-                    )
-                    db.add(extra_row)
-                    db.flush()
+                if det is not None or (idx == 0 and vision_fallback_bbox is not None):
                     yolo_detections.append(
-                        _serialize_detected_pothole(extra_row, fallback_index=extra_det.index)
+                        _serialize_detected_pothole(row_p, fallback_index=idx + 1)
                     )
 
-            measurement_row = Measurement(
-                pothole_id=pothole_row.id,
-                length_m=bundle.length_m,
-                width_m=bundle.width_m,
-                depth_m=bundle.depth_m,
-                surface_area_m2=bundle.surface_area_m2,
-                volume_m3=bundle.volume_m3,
-                methodology=bundle.shape_mode,
-                measurement_source=bundle.measurement_source,
-                verification_status=bundle.verification_status,
-                calibration_status=bundle.calibration_status,
-                calibration_method=bundle.calibration_method,
-                calibration_reference=bundle.calibration_reference,
-                reference_object_label=bundle.reference_object_label,
-                is_manually_verified=bundle.is_manually_verified,
-                confidence_score=bundle.measurement_confidence,
-                pixel_gsd_mm=pixel_gsd_mm,
-                assumptions_json=bundle.assumptions,
+                meas_row_i = Measurement(
+                    pothole_id=row_p.id,
+                    length_m=bundle_i.length_m,
+                    width_m=bundle_i.width_m,
+                    depth_m=bundle_i.depth_m,
+                    surface_area_m2=bundle_i.surface_area_m2,
+                    volume_m3=bundle_i.volume_m3,
+                    methodology=bundle_i.shape_mode,
+                    measurement_source=bundle_i.measurement_source,
+                    verification_status=bundle_i.verification_status,
+                    calibration_status=bundle_i.calibration_status,
+                    calibration_method=bundle_i.calibration_method,
+                    calibration_reference=bundle_i.calibration_reference,
+                    reference_object_label=bundle_i.reference_object_label,
+                    is_manually_verified=bundle_i.is_manually_verified,
+                    confidence_score=bundle_i.measurement_confidence,
+                    pixel_gsd_mm=d_gsd,
+                    assumptions_json=bundle_i.assumptions,
+                )
+                db.add(meas_row_i)
+                db.flush()
+
+                first_mat_i = items_i[0]
+                mat_orm_i = db.scalar(
+                    select(Material).where(Material.code == first_mat_i.material_code)
+                )
+                est_row_i = Estimate(
+                    inspection_id=inspection_id,
+                    pothole_id=row_p.id,
+                    measurement_id=meas_row_i.id,
+                    material_id=mat_orm_i.id if mat_orm_i is not None else None,
+                    material_code=first_mat_i.material_code,
+                    material_name=first_mat_i.material_name,
+                    volume_m3=bundle_i.volume_m3,
+                    compacted_density_kg_m3=first_mat_i.compacted_density_kg_m3,
+                    compaction_allowance_pct=first_mat_i.compaction_allowance_pct,
+                    wastage_allowance_pct=first_mat_i.wastage_allowance_pct,
+                    applicable_allowance_factor=first_mat_i.applicable_allowance_factor,
+                    mass_kg=first_mat_i.mass_kg,
+                    price_per_kg=Decimal(str(first_mat_i.price_per_kg)),
+                    estimated_cost=Decimal(str(first_mat_i.estimated_cost)),
+                    currency=first_mat_i.currency,
+                    verification_status=bundle_i.verification_status,
+                    breakdown_json={
+                        "recommended_method": plan_i.recommended_method,
+                        "materials": [item.model_dump() for item in items_i],
+                        "excluded_materials": plan_i.excluded_materials,
+                        "recommendation_reasons": plan_i.reasons,
+                        "total_mass_kg": plan_i.total_mass_kg,
+                        "total_estimated_cost": plan_i.total_estimated_cost,
+                        "warnings": bundle_i.warnings,
+                        "deterministic_engine": True,
+                    },
+                    assumptions_json=bundle_i.assumptions,
+                )
+                db.add(est_row_i)
+                db.flush()
+
+                pothole_breakdown.append(
+                    PotholeAnalysisBreakdownItem(
+                        pothole_id=row_p.id,
+                        index=idx + 1,
+                        label=p_label,
+                        severity=p_severity,
+                        confidence_score=p_conf,
+                        length_m=bundle_i.length_m,
+                        width_m=bundle_i.width_m,
+                        depth_m=bundle_i.depth_m,
+                        surface_area_m2=bundle_i.surface_area_m2,
+                        volume_m3=bundle_i.volume_m3,
+                        total_mass_kg=round(plan_i.total_mass_kg, 2),
+                        estimated_cost=round(plan_i.total_estimated_cost, 2),
+                        currency=normalized_currency,
+                        primary_material_name=first_mat_i.material_name,
+                    )
+                )
+
+                if idx == 0:
+                    pothole_id = row_p.id
+                    measurement_id = meas_row_i.id
+                    estimate_id = est_row_i.id
+                    primary_bundle = bundle_i
+                    primary_measurement_row = meas_row_i
+
+            assert primary_bundle is not None and primary_measurement_row is not None
+            material_items = list(aggregated_materials.values())
+            total_mass_kg = round(total_mass_kg, 2)
+            total_cost = round(total_cost, 2)
+            total_potholes_analyzed = len(pothole_breakdown)
+            estimated_pothole_count = max(
+                total_potholes_analyzed, vision_result.estimated_pothole_count
             )
-            db.add(measurement_row)
-            db.flush()
-            measurement_id = measurement_row.id
+
+            plan = primary_bundle.plan
+            recommended_method = plan.recommended_method
+            recommendation_reasons = plan.reasons
+            excluded_materials = plan.excluded_materials
+            bundle_assumptions = primary_bundle.assumptions
+            bundle_warnings = [*primary_bundle.warnings, *bundle_warnings]
+            if vision_result.estimated_pothole_count > total_potholes_analyzed:
+                bundle_warnings.append(
+                    f"Vision AI counted ~{vision_result.estimated_pothole_count} defects along "
+                    f"this road stretch while {total_potholes_analyzed} foreground/midground "
+                    "defects were individually localized and summed; verify remaining distant "
+                    "potholes on-site."
+                )
+            measurement_confidence = primary_bundle.measurement_confidence
 
             analyzed_measurement = AnalyzedMeasurementSummary(
-                length_m=measurement_row.length_m,
-                width_m=measurement_row.width_m,
-                depth_m=measurement_row.depth_m,
-                surface_area_m2=bundle.surface_area_m2,
-                volume_m3=measurement_row.volume_m3,
-                shape_mode=bundle.shape_mode,
-                measurement_source=bundle.measurement_source,
-                verification_status=bundle.verification_status,
-                calibration_status=bundle.calibration_status,
-                calibration_method=bundle.calibration_method,
-                calibration_reference=bundle.calibration_reference,
-                is_manually_verified=bundle.is_manually_verified,
-                measurement_confidence=bundle.measurement_confidence,
-                volume_formula=bundle.volume_formula,
+                length_m=primary_measurement_row.length_m,
+                width_m=primary_measurement_row.width_m,
+                depth_m=primary_measurement_row.depth_m,
+                surface_area_m2=primary_bundle.surface_area_m2,
+                volume_m3=round(total_volume_sum, 6),
+                shape_mode=primary_bundle.shape_mode,
+                measurement_source=primary_bundle.measurement_source,
+                verification_status=primary_bundle.verification_status,
+                calibration_status=primary_bundle.calibration_status,
+                calibration_method=primary_bundle.calibration_method,
+                calibration_reference=primary_bundle.calibration_reference,
+                is_manually_verified=primary_bundle.is_manually_verified,
+                measurement_confidence=primary_bundle.measurement_confidence,
+                volume_formula=primary_bundle.volume_formula,
             )
-
-            primary_item = material_items[0]
-            material_orm = db.scalar(
-                select(Material).where(Material.code == primary_item.material_code)
-            )
-            estimate_row = Estimate(
-                inspection_id=inspection_id,
-                pothole_id=pothole_row.id,
-                measurement_id=measurement_row.id,
-                material_id=material_orm.id if material_orm is not None else None,
-                material_code=primary_item.material_code,
-                material_name=primary_item.material_name,
-                volume_m3=bundle.volume_m3,
-                compacted_density_kg_m3=primary_item.compacted_density_kg_m3,
-                compaction_allowance_pct=primary_item.compaction_allowance_pct,
-                wastage_allowance_pct=primary_item.wastage_allowance_pct,
-                applicable_allowance_factor=primary_item.applicable_allowance_factor,
-                mass_kg=primary_item.mass_kg,
-                price_per_kg=Decimal(str(primary_item.price_per_kg)),
-                estimated_cost=Decimal(str(primary_item.estimated_cost)),
-                currency=primary_item.currency,
-                verification_status=bundle.verification_status,
-                breakdown_json={
-                    "recommended_method": recommended_method,
-                    "materials": [item.model_dump() for item in material_items],
-                    "excluded_materials": excluded_materials,
-                    "recommendation_reasons": recommendation_reasons,
-                    "total_mass_kg": total_mass_kg,
-                    "total_estimated_cost": total_cost,
-                    "warnings": bundle_warnings,
-                    "deterministic_engine": True,
-                },
-                assumptions_json=bundle_assumptions,
-            )
-            db.add(estimate_row)
-            db.flush()
-            estimate_id = estimate_row.id
 
             report_title = f"Pothole Repair Report — {clean_road or clean_title}"[:200]
             steps_md = "\n".join(
@@ -1364,12 +1564,15 @@ def analyze_pothole_image(
                     "yolo_detections": [
                         item.model_dump(mode="json") for item in yolo_detections
                     ],
-                    "pothole_id": str(pothole_row.id),
+                    "pothole_breakdown": [
+                        item.model_dump(mode="json") for item in pothole_breakdown
+                    ],
+                    "pothole_id": str(pothole_id),
                     "road_name": clean_road or clean_title,
                     "damage_type": vision_result.damage_type,
                     "severity": vision_result.severity,
                     "confidence_score": vision_result.confidence_score,
-                    "measurement_confidence": bundle.measurement_confidence,
+                    "measurement_confidence": measurement_confidence,
                     "recommended_method": recommended_method,
                     "recommendation_reasons": recommendation_reasons,
                     "excluded_materials": excluded_materials,
@@ -1380,8 +1583,9 @@ def analyze_pothole_image(
                     "repair_steps": vision_result.recommended_repair_steps,
                     "rag_context_used": rag_context_used,
                     "rag_citations": [c.model_dump() for c in rag_citations],
-                    "total_potholes": 1,
-                    "total_volume_m3": measurement_row.volume_m3,
+                    "total_potholes": total_potholes_analyzed,
+                    "estimated_pothole_count": estimated_pothole_count,
+                    "total_volume_m3": round(total_volume_sum, 6),
                     "total_mass_kg": total_mass_kg,
                     "total_cost_usd": total_cost,
                     "currency": normalized_currency,
@@ -1437,6 +1641,9 @@ def analyze_pothole_image(
         yolo_status=yolo_status,
         yolo_detected_count=len(yolo_detections) if yolo_run is not None else None,
         yolo_detections=yolo_detections,
+        total_potholes=total_potholes_analyzed,
+        estimated_pothole_count=estimated_pothole_count,
+        pothole_breakdown=pothole_breakdown,
     )
 
 

@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     YOLO_IOU_THRESHOLD: float = Field(default=0.45, ge=0.05, le=0.95)
     YOLO_IMAGE_SIZE: int = Field(default=640, ge=320, le=1280)
     YOLO_MULTI_SCALE: bool = True
+    YOLO_TILED_INFERENCE: bool = True
     YOLO_DEVICE: str = "auto"
     YOLO_HALF_PRECISION: bool = True
 

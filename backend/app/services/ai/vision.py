@@ -30,6 +30,7 @@ class PotholeVisionOutput(BaseModel):
     """Structured vision output compatible with Gemini response_schema constraints."""
 
     pothole_detected: bool
+    estimated_pothole_count: int = 1
     damage_type: str = "pothole"
     severity: Literal["critical", "high", "medium", "low"] = "medium"
     confidence_score: float = 0.8
@@ -46,16 +47,43 @@ class PotholeVisionOutput(BaseModel):
     condition_summary: str = ""
     material_rationale: str = ""
     recommended_repair_steps: list[str] = Field(default_factory=list)
+    defect_x_min: float | None = None
+    defect_y_min: float | None = None
+    defect_x_max: float | None = None
+    defect_y_max: float | None = None
 
     def clamped(self) -> PotholeVisionOutput:
         """Clamp estimated dimensions and confidence into safe physical bounds."""
+        x1, y1, x2, y2 = (
+            self.defect_x_min,
+            self.defect_y_min,
+            self.defect_x_max,
+            self.defect_y_max,
+        )
+        valid_bbox = (
+            x1 is not None
+            and y1 is not None
+            and x2 is not None
+            and y2 is not None
+            and 0.0 <= float(x1) < float(x2) <= 1.0
+            and 0.0 <= float(y1) < float(y2) <= 1.0
+        )
         return self.model_copy(
             update={
+                "estimated_pothole_count": (
+                    max(1, min(100, int(self.estimated_pothole_count)))
+                    if self.pothole_detected
+                    else 0
+                ),
                 "damage_type": (self.damage_type or "pothole").strip()[:64] or "pothole",
                 "confidence_score": max(0.0, min(1.0, float(self.confidence_score))),
                 "estimated_length_m": max(0.05, min(20.0, float(self.estimated_length_m))),
                 "estimated_width_m": max(0.05, min(20.0, float(self.estimated_width_m))),
                 "estimated_depth_m": max(0.01, min(2.0, float(self.estimated_depth_m))),
+                "defect_x_min": round(float(x1), 4) if valid_bbox and x1 is not None else None,
+                "defect_y_min": round(float(y1), 4) if valid_bbox and y1 is not None else None,
+                "defect_x_max": round(float(x2), 4) if valid_bbox and x2 is not None else None,
+                "defect_y_max": round(float(y2), 4) if valid_bbox and y2 is not None else None,
             }
         )
 
@@ -199,6 +227,7 @@ class VisionAnalysisService:
             "\n\nRespond ONLY with a valid JSON object matching these exact keys:\n"
             "{\n"
             '  "pothole_detected": boolean,\n'
+            '  "estimated_pothole_count": integer,\n'
             '  "damage_type": string,\n'
             '  "severity": "critical" | "high" | "medium" | "low",\n'
             '  "confidence_score": number (0.0 to 1.0),\n'
@@ -209,7 +238,11 @@ class VisionAnalysisService:
             '  "recommended_material_code": string,\n'
             '  "condition_summary": string,\n'
             '  "material_rationale": string,\n'
-            '  "recommended_repair_steps": string[]\n'
+            '  "recommended_repair_steps": string[],\n'
+            '  "defect_x_min": number | null (0.0 to 1.0),\n'
+            '  "defect_y_min": number | null (0.0 to 1.0),\n'
+            '  "defect_x_max": number | null (0.0 to 1.0),\n'
+            '  "defect_y_max": number | null (0.0 to 1.0)\n'
             "}"
         )
 

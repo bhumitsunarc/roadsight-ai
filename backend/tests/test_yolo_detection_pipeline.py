@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_yolo_service
 from app.core.config import Settings
-from app.models import InspectionImage, Measurement, Pothole, Report
+from app.models import Estimate, InspectionImage, Measurement, Pothole, Report
 from app.services.cv.evaluation import (
     BoxGroundTruth,
     BoxPrediction,
@@ -348,5 +348,259 @@ def test_reports_enrich_with_yolo_annotated_image_by_inspection_or_sha256(
             f"/api/v1/inspections/images/{img_b_id}/annotated"
         )
         assert len(item["totals_json"]["yolo_detections"]) == 2
+    finally:
+        client.app.dependency_overrides.clear()
+
+
+def test_yolo_suppresses_upper_horizon_green_foliage_false_positives() -> None:
+    arr = np.full((200, 300, 3), 85, dtype=np.uint8)
+    # Paint top 40% green foliage canopy and blue sky corner
+    arr[0:80, :, :] = [45, 130, 50]  # RGB green foliage
+    arr[115:180, 90:210, :] = 35    # Darker road pothole area
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="PNG")
+    img_bytes = buf.getvalue()
+
+    class _HorizonFalsePositiveYOLO:
+        names = {0: "pothole"}
+
+        def predict(self, **_: Any) -> list[Any]:
+            return [
+                SimpleNamespace(
+                    names=self.names,
+                    boxes=SimpleNamespace(
+                        xyxy=np.array(
+                            [
+                                [2.0, 0.0, 120.0, 76.0],      # green trees top-left
+                                [90.0, 115.0, 210.0, 180.0],  # real road pothole below
+                            ]
+                        ),
+                        conf=np.array([0.62, 0.41]),
+                        cls=np.array([0, 0]),
+                    ),
+                    masks=None,
+                )
+            ]
+
+    svc = YOLOPotholeService(
+        settings=Settings(_env_file=None, YOLO_MULTI_SCALE=False),
+        yolo_model=_HorizonFalsePositiveYOLO(),
+    )
+    run = svc.detect_and_segment(img_bytes, confidence_threshold=0.25)
+    assert len(run.detections) == 1
+    assert run.detections[0].confidence == pytest.approx(0.41)
+    assert run.detections[0].y_min_px >= 100.0
+
+
+def test_analyze_pothole_localizes_big_crack_via_vision_ai_when_yolo_finds_none(
+    client: TestClient,
+) -> None:
+    from app.api.deps import get_gemini_service
+    from app.services.ai.vision import PotholeVisionOutput
+
+    class _CrackVisionGemini:
+        model = "gemini-2.5-flash"
+
+        def is_configured(self) -> bool:
+            return True
+
+        def analyze_image(self, *args: Any, **kwargs: Any) -> PotholeVisionOutput:
+            _ = (args, kwargs)
+            return PotholeVisionOutput(
+                pothole_detected=True,
+                damage_type="pavement_heave",
+                severity="critical",
+                confidence_score=0.91,
+                estimated_length_m=2.2,
+                estimated_width_m=0.85,
+                estimated_depth_m=0.11,
+                shape_mode="rectangular",
+                surface_condition_observed="standing_water",
+                road_surface_observed="asphalt",
+                base_layer_damage_visible=True,
+                recommended_material_code="cold_mix_asphalt",
+                condition_summary="Buckled asphalt slab and deep transverse crack with water.",
+                material_rationale="Wet structural heave requires base repair and cold mix.",
+                recommended_repair_steps=["Cut buckled slab", "Compact base", "Fill with mix"],
+                defect_x_min=0.15,
+                defect_y_min=0.52,
+                defect_x_max=0.85,
+                defect_y_max=0.90,
+            )
+
+    class _EmptyYOLO:
+        names = {0: "pothole"}
+
+        def predict(self, **_: Any) -> list[Any]:
+            return [SimpleNamespace(names=self.names, boxes=None, masks=None)]
+
+    client.app.dependency_overrides[get_gemini_service] = lambda: _CrackVisionGemini()
+    client.app.dependency_overrides[get_yolo_service] = lambda: YOLOPotholeService(
+        yolo_model=_EmptyYOLO()
+    )
+    try:
+        resp = client.post(
+            "/api/v1/inspections/analyze-pothole",
+            files={"file": ("buckled_crack.png", _real_png_bytes(300, 200), "image/png")},
+        )
+        assert resp.status_code == 201
+        body = resp.json()
+        assert body["pothole_detected"] is True
+        assert body["damage_type"] == "pavement_heave"
+        assert body["yolo_status"] == "vision_localized"
+        assert body["annotated_image_url"] is not None
+        assert len(body["yolo_detections"]) == 1
+        assert body["yolo_detections"][0]["bbox_json"]["y_min"] == pytest.approx(0.52)
+
+        ann_resp = client.get(body["annotated_image_url"])
+        assert ann_resp.status_code == 200
+        assert ann_resp.content.startswith(b"\x89PNG\r\n\x1a\n")
+    finally:
+        client.app.dependency_overrides.clear()
+
+
+def test_yolo_tiled_offset_mapping_and_containment_nms() -> None:
+    """Tile detections shift cleanly to full-frame coordinates and suppress fragments."""
+    svc = YOLOPotholeService(yolo_model=_FakeYOLOModel())
+
+    tile_raw = [
+        SimpleNamespace(
+            names={0: "pothole"},
+            boxes=SimpleNamespace(
+                xyxy=np.array([[10.0, 20.0, 60.0, 50.0]]),
+                conf=np.array([0.82]),
+                cls=np.array([0]),
+            ),
+            masks=SimpleNamespace(
+                xy=[np.array([[12.0, 22.0], [58.0, 24.0], [57.0, 48.0], [14.0, 47.0]])]
+            ),
+        )
+    ]
+    shifted = svc._extract_instances(
+        tile_raw,
+        svc._injected_model,
+        width_px=640,
+        height_px=480,
+        offset_x=120.0,
+        offset_y=90.0,
+    )
+    assert len(shifted) == 1
+    assert shifted[0].x_min_px == pytest.approx(130.0)
+    assert shifted[0].y_min_px == pytest.approx(110.0)
+    assert shifted[0].x_max_px == pytest.approx(180.0)
+    assert shifted[0].y_max_px == pytest.approx(140.0)
+    assert shifted[0].polygon_xy[0] == pytest.approx([132.0, 112.0])
+
+    # A full-frame box enclosing `shifted[0]` plus a distant distinct box:
+    full_raw = [
+        SimpleNamespace(
+            names={0: "pothole"},
+            boxes=SimpleNamespace(
+                xyxy=np.array(
+                    [
+                        [125.0, 105.0, 185.0, 145.0],  # encloses shifted[0] -> keeps higher conf
+                        [400.0, 300.0, 520.0, 410.0],  # distinct second pothole
+                    ]
+                ),
+                conf=np.array([0.90, 0.71]),
+                cls=np.array([0, 0]),
+            ),
+            masks=None,
+        )
+    ]
+    full_instances = svc._extract_instances(
+        full_raw, svc._injected_model, width_px=640, height_px=480
+    )
+    merged = svc._merge_multiscale_instances(
+        full_instances + shifted,
+        iou_threshold=0.45,
+    )
+    assert len(merged) == 2
+    assert [m.index for m in merged] == [1, 2]
+    assert merged[0].confidence == pytest.approx(0.90)
+    assert merged[1].confidence == pytest.approx(0.71)
+
+
+def test_analyze_pothole_persists_multi_pothole_measurements_estimates_and_warning(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    """Multi-pothole detection persists Measurements, Estimates, and Report breakdown."""
+    from app.api.deps import get_gemini_service
+    from app.services.ai.vision import PotholeVisionOutput
+
+    class _FakeMultiPotholeGemini:
+        model = "gemini-2.5-flash"
+
+        def is_configured(self) -> bool:
+            return True
+
+        def analyze_image(self, *args: Any, **kwargs: Any) -> PotholeVisionOutput:
+            _ = (args, kwargs)
+            return PotholeVisionOutput(
+                pothole_detected=True,
+                estimated_pothole_count=5,
+                damage_type="pothole",
+                severity="high",
+                confidence_score=0.90,
+                estimated_length_m=0.80,
+                estimated_width_m=0.60,
+                estimated_depth_m=0.08,
+                shape_mode="bowl_paraboloid",
+                surface_condition_observed="wet",
+                road_surface_observed="asphalt",
+                base_layer_damage_visible=False,
+                recommended_material_code="cold_mix_asphalt",
+                condition_summary="Multiple wet potholes along road section.",
+                material_rationale="Cold mix asphalt recommended due to wet pavement.",
+                recommended_repair_steps=["Clean cavities", "Place and compact cold mix"],
+            )
+
+    client.app.dependency_overrides[get_gemini_service] = lambda: _FakeMultiPotholeGemini()
+    client.app.dependency_overrides[get_yolo_service] = lambda: YOLOPotholeService(
+        yolo_model=_FakeYOLOModel()
+    )
+    try:
+        resp = client.post(
+            "/api/v1/inspections/analyze-pothole",
+            files={"file": ("multi_road.png", _real_png_bytes(320, 240), "image/png")},
+        )
+        assert resp.status_code == 201
+        body = resp.json()
+        assert body["total_potholes"] == 2
+        assert body["estimated_pothole_count"] == 5
+        assert len(body["pothole_breakdown"]) == 2
+        assert body["pothole_breakdown"][0]["index"] == 1
+        assert body["pothole_breakdown"][1]["index"] == 2
+        assert sum(b["total_mass_kg"] for b in body["pothole_breakdown"]) == pytest.approx(
+            body["total_mass_kg"], abs=0.05
+        )
+        assert any(
+            "~5 defects" in w and "2 foreground/midground" in w for w in body["warnings"]
+        )
+
+        insp_id = uuid.UUID(body["inspection_id"])
+        pothole_count = db_session.scalar(
+            select(func.count(Pothole.id)).where(Pothole.inspection_id == insp_id)
+        )
+        meas_count = db_session.scalar(
+            select(func.count(Measurement.id))
+            .join(Pothole, Measurement.pothole_id == Pothole.id)
+            .where(Pothole.inspection_id == insp_id)
+        )
+        est_count = db_session.scalar(
+            select(func.count(Estimate.id))
+            .join(Pothole, Estimate.pothole_id == Pothole.id)
+            .where(Pothole.inspection_id == insp_id)
+        )
+        assert pothole_count == 2
+        assert meas_count == 2
+        assert est_count == 2
+
+        report_row = db_session.scalar(select(Report).where(Report.inspection_id == insp_id))
+        assert report_row is not None
+        assert report_row.totals_json["total_potholes"] == 2
+        assert report_row.totals_json["estimated_pothole_count"] == 5
+        assert len(report_row.totals_json["pothole_breakdown"]) == 2
     finally:
         client.app.dependency_overrides.clear()

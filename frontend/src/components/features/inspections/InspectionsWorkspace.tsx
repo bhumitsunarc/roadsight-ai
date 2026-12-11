@@ -791,6 +791,11 @@ export function InspectionsWorkspace() {
                             : analysisResult.yolo_status.replace(/_/g, " ")}
                         </Badge>
                       )}
+                      {(analysisResult.total_potholes ?? 0) > 1 && (
+                        <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
+                          {analysisResult.total_potholes} potholes analyzed
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-sm leading-relaxed text-foreground">
                       {analysisResult.condition_summary}
@@ -810,8 +815,15 @@ export function InspectionsWorkspace() {
                         <AlertTriangle className="size-4" />
                         <AlertTitle>Approximate Uncalibrated Dimensions</AlertTitle>
                         <AlertDescription>
-                          {analysisResult.warnings?.[0] ||
-                            "Measurements come from a single uncalibrated RGB photo and are approximate only. Verify on-site before dispatching material."}
+                          {analysisResult.warnings && analysisResult.warnings.length > 0 ? (
+                            <ul className="list-disc space-y-1 pl-4">
+                              {analysisResult.warnings.map((w, idx) => (
+                                <li key={idx}>{w}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            "Measurements come from a single uncalibrated RGB photo and are approximate only. Verify on-site before dispatching material."
+                          )}
                         </AlertDescription>
                       </Alert>
                     )}
@@ -956,6 +968,69 @@ export function InspectionsWorkspace() {
                         </Table>
                       </div>
                     </div>
+
+                    {/* Per-Pothole Breakdown (when multiple defects detected) */}
+                    {(analysisResult.pothole_breakdown?.length ?? 0) > 1 && (
+                      <div>
+                        <h3 className="mb-2 flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          <span>
+                            Per-Pothole Breakdown ({analysisResult.pothole_breakdown?.length}{" "}
+                            detected)
+                          </span>
+                          <span className="font-mono text-[11px] lowercase text-muted-foreground">
+                            scaled relative to primary defect
+                          </span>
+                        </h3>
+                        <div className="overflow-x-auto rounded-md border border-border">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>#</TableHead>
+                                <TableHead>Severity</TableHead>
+                                <TableHead className="text-right">L × W × D</TableHead>
+                                <TableHead className="text-right">Area (m²)</TableHead>
+                                <TableHead className="text-right">Volume (m³)</TableHead>
+                                <TableHead className="text-right">Mass (kg)</TableHead>
+                                <TableHead className="text-right">Cost</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {(analysisResult.pothole_breakdown ?? []).map((item) => (
+                                <TableRow key={item.pothole_id}>
+                                  <TableCell className="font-mono text-xs font-medium tabular-nums">
+                                    #{item.index}{" "}
+                                    {item.confidence_score != null && (
+                                      <span className="text-muted-foreground">
+                                        ({Math.round(item.confidence_score * 100)}%)
+                                      </span>
+                                    )}
+                                  </TableCell>
+                                  <TableCell>
+                                    <StatusBadge status={item.severity} />
+                                  </TableCell>
+                                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                                    {item.length_m.toFixed(2)} × {item.width_m.toFixed(2)} m ·{" "}
+                                    {Math.round(item.depth_m * 1000)} mm
+                                  </TableCell>
+                                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                                    {item.surface_area_m2.toFixed(3)}
+                                  </TableCell>
+                                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                                    {item.volume_m3.toFixed(4)}
+                                  </TableCell>
+                                  <TableCell className="text-right font-mono text-xs font-semibold tabular-nums">
+                                    {item.total_mass_kg.toFixed(2)} kg
+                                  </TableCell>
+                                  <TableCell className="text-right font-mono text-xs tabular-nums">
+                                    {formatCurrency(item.estimated_cost, item.currency)}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Rule Explanations & Excluded Materials */}
                     {((analysisResult.recommendation_reasons?.length ?? 0) > 0 ||

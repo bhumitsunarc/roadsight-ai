@@ -239,6 +239,25 @@ class DetectedPotholeItem(BaseModel):
     has_mask: bool = False
 
 
+class PotholeAnalysisBreakdownItem(BaseModel):
+    """Individual pothole sizing & material summary inside a multi-pothole inspection."""
+
+    pothole_id: UUID
+    index: int = Field(ge=1)
+    label: str
+    severity: str
+    confidence_score: float | None = None
+    length_m: float
+    width_m: float
+    depth_m: float
+    surface_area_m2: float
+    volume_m3: float
+    total_mass_kg: float
+    estimated_cost: float
+    currency: str = "USD"
+    primary_material_name: str = ""
+
+
 class ImageDetectionRequest(BaseModel):
     """Optional overrides when triggering YOLO detection/segmentation on an image."""
 
@@ -301,4 +320,7 @@ class PotholeImageAnalysisResponse(BaseModel):
     yolo_status: str | None = None
     yolo_detected_count: int | None = None
     yolo_detections: list[DetectedPotholeItem] = Field(default_factory=list)
+    total_potholes: int = 1
+    estimated_pothole_count: int = 1
+    pothole_breakdown: list[PotholeAnalysisBreakdownItem] = Field(default_factory=list)
 

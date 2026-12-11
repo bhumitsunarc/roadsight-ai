@@ -535,6 +535,23 @@ export interface RagCitationSummary {
   score: number;
 }
 
+export interface PotholeAnalysisBreakdownItem {
+  pothole_id: string;
+  index: number;
+  label: string;
+  severity: "critical" | "high" | "medium" | "low" | string;
+  confidence_score: number | null;
+  length_m: number;
+  width_m: number;
+  depth_m: number;
+  surface_area_m2: number;
+  volume_m3: number;
+  total_mass_kg: number;
+  estimated_cost: number;
+  currency: string;
+  primary_material_name: string;
+}
+
 export interface PotholeImageAnalysisResponse {
   inspection_id: string;
   image_id: string;
@@ -568,6 +585,9 @@ export interface PotholeImageAnalysisResponse {
   yolo_status?: string | null;
   yolo_detected_count?: number | null;
   yolo_detections?: DetectedPotholeItem[];
+  total_potholes?: number;
+  estimated_pothole_count?: number;
+  pothole_breakdown?: PotholeAnalysisBreakdownItem[];
 }
 
 export interface PotholeVerifyMeasurementRequest {

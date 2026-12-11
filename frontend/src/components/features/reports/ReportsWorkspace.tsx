@@ -54,6 +54,7 @@ import type {
   AnalyzedMaterialItem,
   AnalyzedMeasurementSummary,
   DetectedPotholeItem,
+  PotholeAnalysisBreakdownItem,
   RagCitationSummary,
   ReportRecord,
 } from "@/lib/api/types";
@@ -106,6 +107,9 @@ interface ParsedReportDetails {
   totalMassKg: number | null;
   totalCost: number | null;
   currency: string;
+  totalPotholes: number;
+  estimatedPotholeCount: number | null;
+  potholeBreakdown: PotholeAnalysisBreakdownItem[];
 }
 
 function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
@@ -130,6 +134,9 @@ function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
     totalMassKg: null,
     totalCost: null,
     currency: "USD",
+    totalPotholes: 0,
+    estimatedPotholeCount: null,
+    potholeBreakdown: [],
   };
   if (!report || !report.totals_json) return empty;
   const t = report.totals_json;
@@ -289,6 +296,39 @@ function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
       has_mask: Boolean(d.has_mask),
     }));
 
+  const rawBreakdown = Array.isArray(t.pothole_breakdown) ? t.pothole_breakdown : [];
+  const potholeBreakdown: PotholeAnalysisBreakdownItem[] = rawBreakdown
+    .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === "object"))
+    .map((b, idx) => ({
+      pothole_id: String(b.pothole_id ?? `pothole-${idx}`),
+      index: Number(b.index ?? idx + 1) || idx + 1,
+      label: String(b.label ?? "pothole"),
+      severity: String(b.severity ?? "medium"),
+      confidence_score:
+        typeof b.confidence_score === "number" ? b.confidence_score : null,
+      length_m: Number(b.length_m ?? 0) || 0,
+      width_m: Number(b.width_m ?? 0) || 0,
+      depth_m: Number(b.depth_m ?? 0) || 0,
+      surface_area_m2: Number(b.surface_area_m2 ?? 0) || 0,
+      volume_m3: Number(b.volume_m3 ?? 0) || 0,
+      total_mass_kg: Number(b.total_mass_kg ?? 0) || 0,
+      estimated_cost: Number(b.estimated_cost ?? 0) || 0,
+      currency: String(b.currency ?? t.currency ?? "USD"),
+      primary_material_name: String(b.primary_material_name ?? "Repair Material"),
+    }));
+
+  const totalPotholes =
+    typeof t.total_potholes === "number" && t.total_potholes > 0
+      ? t.total_potholes
+      : potholeBreakdown.length > 0
+        ? potholeBreakdown.length
+        : yoloDetections.length > 0
+          ? yoloDetections.length
+          : 1;
+
+  const estimatedPotholeCount =
+    typeof t.estimated_pothole_count === "number" ? t.estimated_pothole_count : null;
+
   return {
     imageUrl: typeof t.image_url === "string" ? t.image_url : null,
     annotatedImageUrl:
@@ -316,6 +356,9 @@ function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
     totalMassKg,
     totalCost,
     currency: typeof t.currency === "string" ? t.currency : "USD",
+    totalPotholes,
+    estimatedPotholeCount,
+    potholeBreakdown,
   };
 }
 
@@ -627,6 +670,11 @@ export function ReportsWorkspace() {
                             Dim. confidence: {Math.round(details.measurementConfidence * 100)}%
                           </Badge>
                         )}
+                        {details.totalPotholes > 1 && (
+                          <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
+                            {details.totalPotholes} potholes analyzed
+                          </Badge>
+                        )}
                       </CardDescription>
                     </div>
                     <Button
@@ -650,8 +698,15 @@ export function ReportsWorkspace() {
                         <AlertTriangle className="size-4" />
                         <AlertTitle>Approximate / Uncalibrated Measurements</AlertTitle>
                         <AlertDescription>
-                          {details.warnings[0] ||
-                            "These dimensions are visual estimates without field calibration and should be verified on-site before dispatching bulk repair materials."}
+                          {details.warnings.length > 0 ? (
+                            <ul className="list-disc space-y-1 pl-4">
+                              {details.warnings.map((warning, idx) => (
+                                <li key={idx}>{warning}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            "These dimensions are visual estimates without field calibration and should be verified on-site before dispatching bulk repair materials."
+                          )}
                         </AlertDescription>
                       </Alert>
                     )}
@@ -887,6 +942,68 @@ export function ReportsWorkspace() {
                     )}
                   </div>
 
+                  {/* Per-Pothole Breakdown (when multiple defects detected) */}
+                  {details.potholeBreakdown.length > 1 && (
+                    <div>
+                      <div className="mb-2 flex items-center justify-between">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Per-Pothole Breakdown ({details.potholeBreakdown.length} analyzed)
+                        </h3>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          scaled relative to primary defect
+                        </span>
+                      </div>
+                      <div className="overflow-x-auto rounded-md border border-border">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>#</TableHead>
+                              <TableHead>Severity</TableHead>
+                              <TableHead className="text-right">L × W × D</TableHead>
+                              <TableHead className="text-right">Area (m²)</TableHead>
+                              <TableHead className="text-right">Volume (m³)</TableHead>
+                              <TableHead className="text-right">Mass (kg)</TableHead>
+                              <TableHead className="text-right">Cost</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {details.potholeBreakdown.map((item) => (
+                              <TableRow key={item.pothole_id}>
+                                <TableCell className="font-mono text-xs font-medium tabular-nums">
+                                  #{item.index}{" "}
+                                  {item.confidence_score != null && (
+                                    <span className="text-muted-foreground">
+                                      ({Math.round(item.confidence_score * 100)}%)
+                                    </span>
+                                  )}
+                                </TableCell>
+                                <TableCell>
+                                  <StatusBadge status={item.severity} />
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {item.length_m.toFixed(2)} × {item.width_m.toFixed(2)} m ·{" "}
+                                  {Math.round(item.depth_m * 1000)} mm
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {item.surface_area_m2.toFixed(3)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {item.volume_m3.toFixed(4)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs font-semibold tabular-nums">
+                                  {item.total_mass_kg.toFixed(2)} kg
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {formatCurrency(item.estimated_cost, item.currency)}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Engineering Assumptions & Excluded Materials */}
                   {(details.assumptions.length > 0 ||
                     details.excludedMaterials.length > 0) && (
@@ -991,8 +1108,15 @@ export function ReportsWorkspace() {
                     <AlertTriangle className="size-4" />
                     <AlertTitle>Estimated Uncalibrated Measurements</AlertTitle>
                     <AlertDescription>
-                      {details.warnings[0] ||
-                        "Dimensions are approximate visual estimates and should be verified on-site before dispatch."}
+                      {details.warnings.length > 0 ? (
+                        <ul className="list-disc space-y-1 pl-4">
+                          {details.warnings.map((warning, idx) => (
+                            <li key={idx}>{warning}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        "Dimensions are approximate visual estimates and should be verified on-site before dispatch."
+                      )}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -1082,6 +1206,46 @@ export function ReportsWorkspace() {
                             {item.price_available === false
                               ? "Unavailable"
                               : `${formatCurrency(item.estimated_cost, item.currency)}${item.is_indicative_price !== false ? " (Indicative)" : ""}`}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+
+              {details.potholeBreakdown.length > 1 && (
+                <div className="overflow-x-auto rounded-md border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Defect #</TableHead>
+                        <TableHead>Severity</TableHead>
+                        <TableHead className="text-right">L × W × D</TableHead>
+                        <TableHead className="text-right">Volume (m³)</TableHead>
+                        <TableHead className="text-right">Mass (kg)</TableHead>
+                        <TableHead className="text-right">Cost</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {details.potholeBreakdown.map((item) => (
+                        <TableRow key={item.pothole_id}>
+                          <TableCell className="font-mono text-xs font-medium">
+                            #{item.index}
+                          </TableCell>
+                          <TableCell className="capitalize text-xs">{item.severity}</TableCell>
+                          <TableCell className="text-right font-mono text-xs">
+                            {item.length_m.toFixed(2)} × {item.width_m.toFixed(2)} m ·{" "}
+                            {Math.round(item.depth_m * 1000)} mm
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs">
+                            {item.volume_m3.toFixed(4)}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs font-semibold">
+                            {item.total_mass_kg.toFixed(2)} kg
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs">
+                            {formatCurrency(item.estimated_cost, item.currency)}
                           </TableCell>
                         </TableRow>
                       ))}

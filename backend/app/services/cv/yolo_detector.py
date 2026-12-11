@@ -163,6 +163,34 @@ def _triage_severity_from_coverage(coverage_pct: float) -> str:
     return "low"
 
 
+def _is_non_pavement_horizon_fp(original_rgb: Any, inst: YOLOInstanceResult) -> bool:
+    """Suppress upper-horizon sky/tree-canopy false positives outside road pavement."""
+    if inst.y_min_norm > 0.05 or inst.y_max_norm > 0.50:
+        return False
+    import cv2
+
+    height, width = original_rgb.shape[:2]
+    x1 = max(0, int(round(inst.x_min_px)))
+    y1 = max(0, int(round(inst.y_min_px)))
+    x2 = min(width, int(round(inst.x_max_px)))
+    y2 = min(height, int(round(inst.y_max_px)))
+    if x2 <= x1 or y2 <= y1:
+        return False
+
+    roi_rgb = original_rgb[y1:y2, x1:x2]
+    hsv = cv2.cvtColor(roi_rgb, cv2.COLOR_RGB2HSV)
+    green_frac = float(((hsv[:, :, 0] >= 30) & (hsv[:, :, 0] <= 92) & (hsv[:, :, 1] >= 30)).mean())
+    sky_frac = float(
+        (
+            (hsv[:, :, 0] >= 93)
+            & (hsv[:, :, 0] <= 135)
+            & (hsv[:, :, 1] >= 30)
+            & (hsv[:, :, 2] >= 140)
+        ).mean()
+    )
+    return (green_frac + sky_frac) >= 0.16
+
+
 class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
     """Concrete Ultralytics YOLO detection + segmentation service for road inspection images."""
 
@@ -309,6 +337,9 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
         model: Any,
         width_px: int,
         height_px: int,
+        *,
+        offset_x: float = 0.0,
+        offset_y: float = 0.0,
     ) -> list[YOLOInstanceResult]:
         first = raw_results[0] if raw_results else None
         names_map = getattr(first, "names", None) or getattr(model, "names", None) or {}
@@ -337,7 +368,10 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
         img_area = float(width_px * height_px)
         extracted: list[YOLOInstanceResult] = []
         for raw_idx, box in enumerate(xyxy_rows):
-            x1, y1, x2, y2 = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
+            x1 = float(box[0]) + offset_x
+            y1 = float(box[1]) + offset_y
+            x2 = float(box[2]) + offset_x
+            y2 = float(box[3]) + offset_y
             x1 = max(0.0, min(float(width_px), x1))
             y1 = max(0.0, min(float(height_px), y1))
             x2 = max(x1, min(float(width_px), x2))
@@ -357,15 +391,18 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
                 if len(pts) >= 3:
                     has_mask = True
                     poly_xy = [
-                        [round(float(pt[0]), 2), round(float(pt[1]), 2)]
+                        [
+                            round(max(0.0, min(float(width_px), float(pt[0]) + offset_x)), 2),
+                            round(max(0.0, min(float(height_px), float(pt[1]) + offset_y)), 2),
+                        ]
                         for pt in pts
                     ]
                     poly_norm = [
                         [
-                            round(max(0.0, min(1.0, float(pt[0]) / width_px)), 5),
-                            round(max(0.0, min(1.0, float(pt[1]) / height_px)), 5),
+                            round(pt[0] / width_px, 5),
+                            round(pt[1] / height_px, 5),
                         ]
-                        for pt in pts
+                        for pt in poly_xy
                     ]
 
             box_area = max(0.0, (x2 - x1) * (y2 - y1))
@@ -419,6 +456,23 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
                     existing.y_max_px,
                 )
                 if compute_iou(cand_box, other_box) >= iou_threshold:
+                    suppressed = True
+                    break
+                # Suppress tile-clipped fragments substantially contained inside an existing box
+                ix1 = max(cand.x_min_px, existing.x_min_px)
+                iy1 = max(cand.y_min_px, existing.y_min_px)
+                ix2 = min(cand.x_max_px, existing.x_max_px)
+                iy2 = min(cand.y_max_px, existing.y_max_px)
+                inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+                cand_area = max(
+                    1.0, (cand.x_max_px - cand.x_min_px) * (cand.y_max_px - cand.y_min_px)
+                )
+                other_area = max(
+                    1.0,
+                    (existing.x_max_px - existing.x_min_px)
+                    * (existing.y_max_px - existing.y_min_px),
+                )
+                if (inter / min(cand_area, other_area)) >= 0.80:
                     suppressed = True
                     break
             if not suppressed:
@@ -477,6 +531,39 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
                 self._extract_instances(raw_results, model, prep.width_px, prep.height_px)
             )
 
+        # Road-corridor tiled pass recovers distant/midground clusters on wide road scenes
+        if (
+            self.settings.YOLO_TILED_INFERENCE
+            and self._injected_model is None
+            and prep.width_px >= 240
+            and prep.height_px >= 180
+        ):
+            w, h = prep.width_px, prep.height_px
+            tile_specs = [
+                (int(w * 0.15), int(h * 0.25), int(w * 0.85), int(h * 0.85)),  # mid-road cluster
+                (0, int(h * 0.35), int(w * 0.55), h),                          # lower-left lane
+                (int(w * 0.45), int(h * 0.35), w, h),                          # lower-right lane
+            ]
+            for tx1, ty1, tx2, ty2 in tile_specs:
+                if (tx2 - tx1) < 96 or (ty2 - ty1) < 96:
+                    continue
+                tile_bgr = prep.inference_bgr[ty1:ty2, tx1:tx2]
+                tile_results = model.predict(
+                    source=tile_bgr,
+                    imgsz=int(self.settings.YOLO_IMAGE_SIZE),
+                    **predict_base_kwargs,
+                )
+                all_candidates.extend(
+                    self._extract_instances(
+                        tile_results,
+                        model,
+                        prep.width_px,
+                        prep.height_px,
+                        offset_x=float(tx1),
+                        offset_y=float(ty1),
+                    )
+                )
+
         # Dark/shadowed road images benefit from an adaptive CLAHE rescue pass
         if prep.mean_luma < 85.0:
             clahe_prep = preprocess_road_image(image_bytes, apply_clahe=True)
@@ -490,7 +577,14 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
             )
 
         elapsed_ms = (time.perf_counter() - start_t) * 1000.0
-        instances = self._merge_multiscale_instances(all_candidates, iou_threshold=iou)
+        merged = self._merge_multiscale_instances(all_candidates, iou_threshold=iou)
+        instances = [
+            inst
+            for inst in merged
+            if not _is_non_pavement_horizon_fp(prep.original_rgb, inst)
+        ]
+        for sorted_idx, inst in enumerate(instances, start=1):
+            inst.index = sorted_idx
 
         visuals = [
             DetectedVisualInstance(
