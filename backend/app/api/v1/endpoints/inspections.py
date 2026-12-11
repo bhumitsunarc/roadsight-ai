@@ -833,13 +833,27 @@ def detect_image_potholes(
     if image_row.inspection is not None:
         image_row.inspection.status = "completed"
 
-    db.commit()
-    return _build_image_detection_response(
+    db.flush()
+    det_resp = _build_image_detection_response(
         db,
         image_row,
         reused_existing=False,
         device=run.device,
     )
+
+    linked_reports = db.scalars(
+        select(Report).where(Report.inspection_id == image_row.inspection_id)
+    ).all()
+    for rep in linked_reports:
+        updated_totals = dict(rep.totals_json or {})
+        updated_totals["annotated_image_url"] = det_resp.annotated_image_url
+        updated_totals["yolo_detections"] = [
+            item.model_dump(mode="json") for item in det_resp.detections
+        ]
+        rep.totals_json = updated_totals
+
+    db.commit()
+    return det_resp
 
 
 @router.post(
@@ -1346,6 +1360,10 @@ def analyze_pothole_image(
                 totals_json={
                     "image_id": str(image_row.id),
                     "image_url": image_url,
+                    "annotated_image_url": annotated_image_url,
+                    "yolo_detections": [
+                        item.model_dump(mode="json") for item in yolo_detections
+                    ],
                     "pothole_id": str(pothole_row.id),
                     "road_name": clean_road or clean_title,
                     "damage_type": vision_result.damage_type,

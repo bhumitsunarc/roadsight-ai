@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_yolo_service
 from app.core.config import Settings
-from app.models import InspectionImage, Measurement, Pothole
+from app.models import InspectionImage, Measurement, Pothole, Report
 from app.services.cv.evaluation import (
     BoxGroundTruth,
     BoxPrediction,
@@ -54,8 +54,8 @@ class _FakeYOLOModel:
         iou: float,
         imgsz: int,
         device: str,
-        half: bool,
-        verbose: bool,
+        half: bool = False,
+        verbose: bool = False,
     ) -> list[Any]:
         _ = (source, iou, imgsz, device, half, verbose)
         all_boxes = [
@@ -128,6 +128,51 @@ def test_yolo_service_multi_pothole_detection_segmentation_and_annotation() -> N
     seg_res = svc.segment(_real_png_bytes())
     assert seg_res.status == "operational"
     assert len(seg_res.masks) == 2
+
+
+def test_yolo_service_multiscale_recovers_large_potholes_and_nms_deduplicates() -> None:
+    class _ScaleSensitiveYOLO:
+        names = {0: "pothole"}
+
+        def predict(self, *, imgsz: int, **_: Any) -> list[Any]:
+            if imgsz == 640:
+                # Simulate big pothole missed at 640px while small crack box appears weakly
+                return [
+                    SimpleNamespace(
+                        names=self.names,
+                        boxes=SimpleNamespace(
+                            xyxy=np.array([[20.0, 20.0, 260.0, 180.0]]),
+                            conf=np.array([0.28]),
+                            cls=np.array([0]),
+                        ),
+                        masks=None,
+                    )
+                ]
+            if imgsz == 416:
+                # Overlapping large pothole detected at higher confidence + segmentation mask
+                return [
+                    SimpleNamespace(
+                        names=self.names,
+                        boxes=SimpleNamespace(
+                            xyxy=np.array([[22.0, 21.0, 258.0, 179.0]]),
+                            conf=np.array([0.46]),
+                            cls=np.array([0]),
+                        ),
+                        masks=SimpleNamespace(
+                            xy=[np.array([[25.0, 25.0], [255.0, 25.0], [255.0, 175.0]])]
+                        ),
+                    )
+                ]
+            return [SimpleNamespace(names=self.names, boxes=None, masks=None)]
+
+    svc = YOLOPotholeService(
+        settings=Settings(_env_file=None, YOLO_MULTI_SCALE=True, YOLO_IMAGE_SIZE=640),
+        yolo_model=_ScaleSensitiveYOLO(),
+    )
+    run = svc.detect_and_segment(_real_png_bytes(320, 240), confidence_threshold=0.25)
+    assert len(run.detections) == 1
+    assert run.detections[0].confidence == pytest.approx(0.46)
+    assert run.detections[0].has_mask is True
 
 
 def test_api_detect_endpoint_saves_potholes_annotated_png_and_prevents_duplicates(
@@ -250,3 +295,58 @@ def test_detection_evaluation_metrics_precision_recall_ap_and_missing_files(tmp_
 
     with pytest.raises(FileNotFoundError):
         evaluate_yolo_dataset(tmp_path / "missing.pt", tmp_path / "missing.yaml")
+
+
+def test_reports_enrich_with_yolo_annotated_image_by_inspection_or_sha256(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    png_bytes = _real_png_bytes()
+    # First inspection has a report created WITHOUT YOLO weights (e.g. Gemini-only pass)
+    up_orig = client.post(
+        "/api/v1/inspections/upload",
+        data={"title": "Crosswalk Survey", "road_name_snapshot": "Main St"},
+        files={"file": ("roadissue.png", png_bytes, "image/png")},
+    )
+    assert up_orig.status_code == 201
+    insp_a_id = up_orig.json()["inspection_id"]
+    img_a_id = up_orig.json()["image_id"]
+
+    rep = Report(
+        inspection_id=uuid.UUID(insp_a_id),
+        title="Pothole Repair Report — Main St",
+        report_type="pothole_repair_report",
+        status="final",
+        totals_json={
+            "image_id": img_a_id,
+            "image_url": f"/api/v1/inspections/images/{img_a_id}/content",
+        },
+    )
+    db_session.add(rep)
+    db_session.commit()
+
+    # Second upload of the same photo runs YOLO detection
+    up_yolo = client.post(
+        "/api/v1/inspections/upload",
+        data={"title": "Crosswalk YOLO Pass", "road_name_snapshot": "Main St"},
+        files={"file": ("roadissue_copy.png", png_bytes, "image/png")},
+    )
+    assert up_yolo.status_code == 201
+    img_b_id = up_yolo.json()["image_id"]
+
+    client.app.dependency_overrides[get_yolo_service] = lambda: YOLOPotholeService(
+        yolo_model=_FakeYOLOModel()
+    )
+    try:
+        det_resp = client.post(f"/api/v1/inspections/images/{img_b_id}/detect", json={})
+        assert det_resp.status_code == 200
+
+        reports_resp = client.get("/api/v1/reports")
+        assert reports_resp.status_code == 200
+        item = reports_resp.json()["items"][0]
+        assert item["totals_json"]["annotated_image_url"] == (
+            f"/api/v1/inspections/images/{img_b_id}/annotated"
+        )
+        assert len(item["totals_json"]["yolo_detections"]) == 2
+    finally:
+        client.app.dependency_overrides.clear()

@@ -28,6 +28,7 @@ def make_test_settings(
     gemini_api_key: str = "",
     gemini_model: str = "gemini-2.5-flash",
     gemini_rate_limit_rpm: int = 30,
+    yolo_model_path: str | None = None,
     max_upload_size_mb: int = 50,
     storage_backend: str = "local",
 ) -> Settings:
@@ -35,6 +36,7 @@ def make_test_settings(
     db_file = tmp_path / "test_roadsight.db"
     resolved_db_url = f"sqlite:///{db_file.as_posix()}" if database_url is None else database_url
     resolved_storage = (storage_path or (tmp_path / "uploads")).resolve()
+    resolved_yolo = yolo_model_path or str((tmp_path / "nonexistent-yolo-weights.pt").resolve())
     return Settings(
         _env_file=None,
         ENVIRONMENT="test",
@@ -47,6 +49,7 @@ def make_test_settings(
         GEMINI_API_KEY=gemini_api_key,
         GEMINI_MODEL=gemini_model,
         GEMINI_RATE_LIMIT_RPM=gemini_rate_limit_rpm,
+        YOLO_MODEL_PATH=resolved_yolo,
         LOG_LEVEL="WARNING",
         LOG_FORMAT="text",
     )
@@ -64,6 +67,7 @@ def _isolate_global_caches(
     monkeypatch.setenv("STORAGE_BACKEND", "local")
     monkeypatch.setenv("LOCAL_STORAGE_PATH", str(upload_dir))
     monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("YOLO_MODEL_PATH", str(tmp_path / "autouse_missing_yolo.pt"))
     monkeypatch.setenv("S3_BUCKET", "")
     monkeypatch.setenv("S3_ACCESS_KEY_ID", "")
     monkeypatch.setenv("S3_SECRET_ACCESS_KEY", "")

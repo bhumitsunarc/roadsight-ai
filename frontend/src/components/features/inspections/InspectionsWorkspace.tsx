@@ -41,7 +41,6 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -71,7 +70,6 @@ import {
   useDetectImagePotholesMutation,
   useInspectionDetailQuery,
   useInspectionsQuery,
-  useUploadInspectionMediaMutation,
 } from "@/lib/api/endpoints";
 import type {
   ImageDetectionResponse,
@@ -125,7 +123,6 @@ export function InspectionsWorkspace() {
   const [selectedFile, setSelectedFile] = React.useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
   const [fileError, setFileError] = React.useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = React.useState(0);
   const [roadName, setRoadName] = React.useState("");
   const [preferredMaterial, setPreferredMaterial] = React.useState<string>("auto");
   const [visionModel, setVisionModel] = React.useState<string>("auto");
@@ -142,7 +139,6 @@ export function InspectionsWorkspace() {
     React.useState<PotholeImageAnalysisResponse | null>(null);
   const [yoloResult, setYoloResult] =
     React.useState<ImageDetectionResponse | null>(null);
-  const [yoloConfidence, setYoloConfidence] = React.useState(0.25);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -171,7 +167,6 @@ export function InspectionsWorkspace() {
   const aiStatusQuery = useAiStatusQuery();
   const detailQuery = useInspectionDetailQuery(selectedInspectionId);
   const analyzeMutation = useAnalyzePotholeMutation();
-  const uploadMediaMutation = useUploadInspectionMediaMutation();
   const detectYoloMutation = useDetectImagePotholesMutation();
 
   const yoloDetectionStatus = aiStatusQuery.data?.cv_services.find(
@@ -181,7 +176,6 @@ export function InspectionsWorkspace() {
 
   const handleFileSelection = (file: File | undefined | null) => {
     setFileError(null);
-    setUploadProgress(0);
     if (!file) return;
     const msg = validateImageFile(file);
     if (msg) {
@@ -194,53 +188,6 @@ export function InspectionsWorkspace() {
     setYoloResult(null);
   };
 
-  const handleYoloOnlyDetect = async () => {
-    if (!selectedFile) {
-      setFileError("Please choose or drop a pothole photograph first.");
-      return;
-    }
-    const msg = validateImageFile(selectedFile);
-    if (msg) {
-      setFileError(msg);
-      return;
-    }
-    setFileError(null);
-    setUploadProgress(0);
-    setYoloResult(null);
-    try {
-      const uploaded = await uploadMediaMutation.mutateAsync({
-        file: selectedFile,
-        metadata: {
-          road_name_snapshot: roadName.trim() || undefined,
-          capture_source: "manual_upload",
-        },
-        onProgress: setUploadProgress,
-      });
-      const detRes = await detectYoloMutation.mutateAsync({
-        imageId: uploaded.image_id,
-        payload: { confidence_threshold: yoloConfidence, force_reprocess: true },
-      });
-      setYoloResult(detRes);
-      setAnalysisResult(null);
-      toast.success(
-        `YOLO detected ${detRes.detected_count} ${detRes.detected_count === 1 ? "pothole" : "potholes"}`,
-        {
-          description: detRes.inference_time_ms
-            ? `Processed in ${detRes.inference_time_ms.toFixed(1)} ms`
-            : undefined,
-        }
-      );
-    } catch (err) {
-      const apiErr =
-        err && typeof err === "object"
-          ? (err as { message?: string; details?: Record<string, unknown> })
-          : {};
-      const message = apiErr.message || "YOLO detection could not run on this image.";
-      setFileError(message);
-      toast.error("YOLO detection unavailable", { description: message });
-    }
-  };
-
   const handleDetectExistingImage = async (
     imageId: string,
     forceReprocess = false
@@ -249,7 +196,6 @@ export function InspectionsWorkspace() {
       const res = await detectYoloMutation.mutateAsync({
         imageId,
         payload: {
-          confidence_threshold: yoloConfidence,
           force_reprocess: forceReprocess,
         },
       });
@@ -291,7 +237,6 @@ export function InspectionsWorkspace() {
     }
 
     setFileError(null);
-    setUploadProgress(0);
 
     try {
       const res = await analyzeMutation.mutateAsync({
@@ -308,9 +253,9 @@ export function InspectionsWorkspace() {
         manualLengthM: manualLengthM.trim() ? Number(manualLengthM) : undefined,
         manualWidthM: manualWidthM.trim() ? Number(manualWidthM) : undefined,
         manualDepthM: manualDepthM.trim() ? Number(manualDepthM) : undefined,
-        onProgress: setUploadProgress,
       });
 
+      setYoloResult(null);
       setAnalysisResult(res);
       dispatch(
         addNotification({
@@ -667,105 +612,19 @@ export function InspectionsWorkspace() {
                 )}
               </div>
 
-              {(analyzeMutation.isPending ||
-                uploadMediaMutation.isPending ||
-                detectYoloMutation.isPending) && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>
-                      {detectYoloMutation.isPending
-                        ? "Running YOLO pothole detection & segmentation..."
-                        : "Uploading & analyzing pothole photo..."}
-                    </span>
-                    <span className="font-mono tabular-nums">{uploadProgress}%</span>
-                  </div>
-                  <Progress
-                    value={
-                      detectYoloMutation.isPending ? 80 : Math.max(uploadProgress, 25)
-                    }
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1.5 rounded-md border border-border bg-raised/20 px-3 py-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="yolo-conf" className="text-xs">
-                    YOLO Confidence Threshold
-                  </Label>
-                  <span className="font-mono text-muted-foreground tabular-nums">
-                    {Math.round(yoloConfidence * 100)}%
-                  </span>
-                </div>
-                <input
-                  id="yolo-conf"
-                  type="range"
-                  min={0.1}
-                  max={0.85}
-                  step={0.05}
-                  value={yoloConfidence}
-                  onChange={(e) => setYoloConfidence(Number(e.target.value))}
-                  className="w-full accent-primary"
-                />
-              </div>
-
-              {!yoloWeightsReady && (
-                <Alert variant="warning">
-                  <AlertTriangle className="size-4" />
-                  <AlertTitle>YOLO Model Weights Not Configured</AlertTitle>
-                  <AlertDescription>
-                    Standalone YOLO detection requires fine-tuned weights at{" "}
-                    <code className="font-mono text-[11px]">
-                      backend/storage/models/pothole-seg.pt
-                    </code>
-                    . Use <strong>Analyze &amp; Estimate kg</strong> to run Vision AI +
-                    material calculation right now, or place trained pothole weights first.
-                  </AlertDescription>
-                </Alert>
-              )}
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <Button
-                  type="submit"
-                  variant="primary"
-                  className="w-full"
-                  disabled={
-                    analyzeMutation.isPending ||
-                    uploadMediaMutation.isPending ||
-                    detectYoloMutation.isPending ||
-                    !selectedFile
-                  }
-                >
-                  <Sparkles className="size-4" aria-hidden="true" />
-                  <span>
-                    {analyzeMutation.isPending
-                      ? "Analyzing..."
-                      : "Analyze & Estimate kg"}
-                  </span>
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  disabled={
-                    !yoloWeightsReady ||
-                    analyzeMutation.isPending ||
-                    uploadMediaMutation.isPending ||
-                    detectYoloMutation.isPending ||
-                    !selectedFile
-                  }
-                  onClick={() => void handleYoloOnlyDetect()}
-                >
-                  <ScanLine className="size-4" aria-hidden="true" />
-                  <span>
-                    {detectYoloMutation.isPending
-                      ? "Detecting..."
-                      : !yoloWeightsReady
-                        ? "YOLO Weights Needed"
-                        : "Run YOLO Detection"}
-                  </span>
-                </Button>
-              </div>
+              <Button
+                type="submit"
+                variant="primary"
+                className="w-full"
+                disabled={analyzeMutation.isPending || !selectedFile}
+              >
+                <Sparkles className="size-4" aria-hidden="true" />
+                <span>
+                  {analyzeMutation.isPending
+                    ? "Analyzing, Detecting & Generating Report..."
+                    : "Analyze & Estimate kg"}
+                </span>
+              </Button>
             </form>
           </CardContent>
         </Card>
@@ -881,8 +740,8 @@ export function InspectionsWorkspace() {
                     <CheckCircle2 className="size-4" />
                     <AlertTitle>No Potholes Detected Above Threshold</AlertTitle>
                     <AlertDescription>
-                      YOLO processed the image and found 0 pothole instances above{" "}
-                      {Math.round(yoloConfidence * 100)}% confidence.
+                      YOLO processed the image and found 0 pothole instances above the
+                      configured confidence threshold.
                     </AlertDescription>
                   </Alert>
                 )}

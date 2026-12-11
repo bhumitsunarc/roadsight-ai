@@ -12,6 +12,7 @@ from typing import Any
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppException, ErrorCode
 from app.core.logging import get_logger
+from app.services.cv.evaluation import compute_iou
 from app.services.cv.interfaces import (
     BoundingBox,
     CVServiceDescriptor,
@@ -302,41 +303,13 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
             self._loaded_weights_key = weights_key
             return model
 
-    def detect_and_segment(
+    def _extract_instances(
         self,
-        image_bytes: bytes,
-        *,
-        confidence_threshold: float | None = None,
-        iou_threshold: float | None = None,
-    ) -> YOLOPipelineRunResult:
-        """Preprocess image, run YOLO detection/segmentation, and render annotated PNG."""
-        prep = preprocess_road_image(image_bytes)
-        model = self._get_or_load_model()
-
-        conf = (
-            float(confidence_threshold)
-            if confidence_threshold is not None
-            else float(self.settings.YOLO_CONFIDENCE_THRESHOLD)
-        )
-        iou = (
-            float(iou_threshold)
-            if iou_threshold is not None
-            else float(self.settings.YOLO_IOU_THRESHOLD)
-        )
-        device, use_half = self.resolve_device()
-
-        start_t = time.perf_counter()
-        raw_results = model.predict(
-            source=prep.inference_bgr,
-            conf=conf,
-            iou=iou,
-            imgsz=self.settings.YOLO_IMAGE_SIZE,
-            device=device,
-            half=use_half,
-            verbose=False,
-        )
-        elapsed_ms = (time.perf_counter() - start_t) * 1000.0
-
+        raw_results: Any,
+        model: Any,
+        width_px: int,
+        height_px: int,
+    ) -> list[YOLOInstanceResult]:
         first = raw_results[0] if raw_results else None
         names_map = getattr(first, "names", None) or getattr(model, "names", None) or {}
         boxes_obj = getattr(first, "boxes", None)
@@ -361,14 +334,14 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
             _to_python_rows(getattr(masks_obj, "xy", None)) if masks_obj is not None else []
         )
 
-        img_area = float(prep.width_px * prep.height_px)
-        instances: list[YOLOInstanceResult] = []
+        img_area = float(width_px * height_px)
+        extracted: list[YOLOInstanceResult] = []
         for raw_idx, box in enumerate(xyxy_rows):
             x1, y1, x2, y2 = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
-            x1 = max(0.0, min(float(prep.width_px), x1))
-            y1 = max(0.0, min(float(prep.height_px), y1))
-            x2 = max(x1, min(float(prep.width_px), x2))
-            y2 = max(y1, min(float(prep.height_px), y2))
+            x1 = max(0.0, min(float(width_px), x1))
+            y1 = max(0.0, min(float(height_px), y1))
+            x2 = max(x1, min(float(width_px), x2))
+            y2 = max(y1, min(float(height_px), y2))
 
             score = float(conf_rows[raw_idx]) if raw_idx < len(conf_rows) else 0.0
             score = max(0.0, min(1.0, score))
@@ -389,8 +362,8 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
                     ]
                     poly_norm = [
                         [
-                            round(max(0.0, min(1.0, float(pt[0]) / prep.width_px)), 5),
-                            round(max(0.0, min(1.0, float(pt[1]) / prep.height_px)), 5),
+                            round(max(0.0, min(1.0, float(pt[0]) / width_px)), 5),
+                            round(max(0.0, min(1.0, float(pt[1]) / height_px)), 5),
                         ]
                         for pt in pts
                     ]
@@ -401,7 +374,7 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
                 area_px = box_area
             coverage_pct = (area_px / img_area * 100.0) if img_area > 0 else 0.0
 
-            instances.append(
+            extracted.append(
                 YOLOInstanceResult(
                     index=raw_idx + 1,
                     label=label_name[:64],
@@ -411,10 +384,10 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
                     y_min_px=y1,
                     x_max_px=x2,
                     y_max_px=y2,
-                    x_min_norm=x1 / prep.width_px,
-                    y_min_norm=y1 / prep.height_px,
-                    x_max_norm=x2 / prep.width_px,
-                    y_max_norm=y2 / prep.height_px,
+                    x_min_norm=x1 / width_px,
+                    y_min_norm=y1 / height_px,
+                    x_max_norm=x2 / width_px,
+                    y_max_norm=y2 / height_px,
                     area_px=area_px,
                     image_coverage_pct=coverage_pct,
                     has_mask=has_mask,
@@ -422,11 +395,102 @@ class YOLOPotholeService(PotholeDetectionService, PotholeSegmentationService):
                     polygon_normalized=poly_norm,
                 )
             )
+        return extracted
 
-        # Sort highest confidence first and renumber 1..N cleanly
-        instances.sort(key=lambda item: item.confidence, reverse=True)
-        for sorted_idx, inst in enumerate(instances, start=1):
+    def _merge_multiscale_instances(
+        self,
+        candidates: list[YOLOInstanceResult],
+        *,
+        iou_threshold: float,
+    ) -> list[YOLOInstanceResult]:
+        """Deduplicate overlapping multi-scale detections via class-aware NMS."""
+        ordered = sorted(candidates, key=lambda item: item.confidence, reverse=True)
+        kept: list[YOLOInstanceResult] = []
+        for cand in ordered:
+            cand_box = (cand.x_min_px, cand.y_min_px, cand.x_max_px, cand.y_max_px)
+            suppressed = False
+            for existing in kept:
+                if existing.label.lower() != cand.label.lower():
+                    continue
+                other_box = (
+                    existing.x_min_px,
+                    existing.y_min_px,
+                    existing.x_max_px,
+                    existing.y_max_px,
+                )
+                if compute_iou(cand_box, other_box) >= iou_threshold:
+                    suppressed = True
+                    break
+            if not suppressed:
+                kept.append(cand)
+        for sorted_idx, inst in enumerate(kept, start=1):
             inst.index = sorted_idx
+        return kept
+
+    def detect_and_segment(
+        self,
+        image_bytes: bytes,
+        *,
+        confidence_threshold: float | None = None,
+        iou_threshold: float | None = None,
+    ) -> YOLOPipelineRunResult:
+        """Preprocess image, run YOLO detection/segmentation, and render annotated PNG."""
+        prep = preprocess_road_image(image_bytes, apply_clahe=False)
+        model = self._get_or_load_model()
+
+        conf = (
+            float(confidence_threshold)
+            if confidence_threshold is not None
+            else float(self.settings.YOLO_CONFIDENCE_THRESHOLD)
+        )
+        iou = (
+            float(iou_threshold)
+            if iou_threshold is not None
+            else float(self.settings.YOLO_IOU_THRESHOLD)
+        )
+        device, use_half = self.resolve_device()
+
+        scales = (
+            list(dict.fromkeys([int(self.settings.YOLO_IMAGE_SIZE), 416, 320]))
+            if self.settings.YOLO_MULTI_SCALE
+            else [int(self.settings.YOLO_IMAGE_SIZE)]
+        )
+
+        all_candidates: list[YOLOInstanceResult] = []
+        predict_base_kwargs: dict[str, Any] = {
+            "conf": conf,
+            "iou": iou,
+            "device": device,
+            "verbose": False,
+        }
+        if use_half:
+            predict_base_kwargs["half"] = True
+
+        start_t = time.perf_counter()
+        for scale in scales:
+            raw_results = model.predict(
+                source=prep.inference_bgr,
+                imgsz=scale,
+                **predict_base_kwargs,
+            )
+            all_candidates.extend(
+                self._extract_instances(raw_results, model, prep.width_px, prep.height_px)
+            )
+
+        # Dark/shadowed road images benefit from an adaptive CLAHE rescue pass
+        if prep.mean_luma < 85.0:
+            clahe_prep = preprocess_road_image(image_bytes, apply_clahe=True)
+            clahe_results = model.predict(
+                source=clahe_prep.inference_bgr,
+                imgsz=320 if self.settings.YOLO_MULTI_SCALE else int(self.settings.YOLO_IMAGE_SIZE),
+                **predict_base_kwargs,
+            )
+            all_candidates.extend(
+                self._extract_instances(clahe_results, model, prep.width_px, prep.height_px)
+            )
+
+        elapsed_ms = (time.perf_counter() - start_t) * 1000.0
+        instances = self._merge_multiscale_instances(all_candidates, iou_threshold=iou)
 
         visuals = [
             DetectedVisualInstance(

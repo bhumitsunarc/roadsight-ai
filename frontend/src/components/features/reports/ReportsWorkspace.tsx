@@ -18,6 +18,7 @@ import {
   Ruler,
 } from "lucide-react";
 import { toast } from "sonner";
+import { DefectDetectionOverlay } from "@/components/shared/DefectDetectionOverlay";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState, ErrorState, LoadingState } from "@/components/shared/StateViews";
 import { StatusBadge } from "@/components/shared/StatusBadge";
@@ -52,6 +53,7 @@ import { useReportsQuery } from "@/lib/api/endpoints";
 import type {
   AnalyzedMaterialItem,
   AnalyzedMeasurementSummary,
+  DetectedPotholeItem,
   RagCitationSummary,
   ReportRecord,
 } from "@/lib/api/types";
@@ -85,6 +87,8 @@ interface ExcludedMaterialNote {
 
 interface ParsedReportDetails {
   imageUrl: string | null;
+  annotatedImageUrl: string | null;
+  yoloDetections: DetectedPotholeItem[];
   roadName: string | null;
   severity: string | null;
   damageType: string | null;
@@ -107,6 +111,8 @@ interface ParsedReportDetails {
 function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
   const empty: ParsedReportDetails = {
     imageUrl: null,
+    annotatedImageUrl: null,
+    yoloDetections: [],
     roadName: null,
     severity: null,
     damageType: null,
@@ -261,8 +267,33 @@ function parseReportDetails(report: ReportRecord | null): ParsedReportDetails {
         ? materials.reduce((s, m) => s + m.estimated_cost, 0)
         : null;
 
+  const rawYolo = Array.isArray(t.yolo_detections) ? t.yolo_detections : [];
+  const yoloDetections: DetectedPotholeItem[] = rawYolo
+    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === "object"))
+    .map((d, idx) => ({
+      pothole_id: String(d.pothole_id ?? `det-${idx}`),
+      index: Number(d.index ?? idx + 1) || idx + 1,
+      label: String(d.label ?? "pothole"),
+      severity: String(d.severity ?? "medium"),
+      confidence_score:
+        typeof d.confidence_score === "number" ? d.confidence_score : null,
+      detection_source: String(d.detection_source ?? "yolo"),
+      bbox_json:
+        d.bbox_json && typeof d.bbox_json === "object"
+          ? (d.bbox_json as DetectedPotholeItem["bbox_json"])
+          : null,
+      segmentation_polygon_json:
+        d.segmentation_polygon_json && typeof d.segmentation_polygon_json === "object"
+          ? (d.segmentation_polygon_json as DetectedPotholeItem["segmentation_polygon_json"])
+          : null,
+      has_mask: Boolean(d.has_mask),
+    }));
+
   return {
     imageUrl: typeof t.image_url === "string" ? t.image_url : null,
+    annotatedImageUrl:
+      typeof t.annotated_image_url === "string" ? t.annotated_image_url : null,
+    yoloDetections,
     roadName: typeof t.road_name === "string" ? t.road_name : null,
     severity: typeof t.severity === "string" ? t.severity : null,
     damageType: typeof t.damage_type === "string" ? t.damage_type : null,
@@ -325,7 +356,9 @@ export function ReportsWorkspace() {
     [selectedReport]
   );
 
-  const resolvedImageUrl = resolveBackendMediaUrl(details.imageUrl);
+  const resolvedImageUrl = resolveBackendMediaUrl(
+    details.annotatedImageUrl ?? details.imageUrl
+  );
 
   const handleExportCsv = () => {
     if (!selectedReport) return;
@@ -653,15 +686,14 @@ export function ReportsWorkspace() {
                   {/* Pothole Photo + Condition Overview */}
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
                     <div className="md:col-span-5">
-                      {resolvedImageUrl ? (
-                        <div className="overflow-hidden rounded-lg border border-border bg-muted/20">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={resolvedImageUrl}
-                            alt={details.roadName || selectedReport.title}
-                            className="h-56 w-full object-cover"
-                          />
-                        </div>
+                      {details.imageUrl || details.annotatedImageUrl ? (
+                        <DefectDetectionOverlay
+                          originalImageUrl={details.imageUrl}
+                          annotatedImageUrl={details.annotatedImageUrl}
+                          detections={details.yoloDetections}
+                          alt={details.roadName || selectedReport.title}
+                          compact
+                        />
                       ) : (
                         <div className="flex h-56 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/10 text-xs text-muted-foreground">
                           <Camera className="mb-2 size-6" />
@@ -949,7 +981,7 @@ export function ReportsWorkspace() {
                 <img
                   src={resolvedImageUrl}
                   alt={selectedReport.title}
-                  className="max-h-60 w-full rounded-md border border-border object-cover"
+                  className="max-h-64 w-full rounded-md border border-border bg-muted/20 object-contain"
                 />
               )}
 
